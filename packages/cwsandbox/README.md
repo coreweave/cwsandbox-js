@@ -388,7 +388,7 @@ command stdout.
 `process.poll()` returns `undefined` while the command is still running, then the exit code after completion. `process.exitCode` is also populated after the command exits.
 `process.wait({ timeoutMs, signal })` can bound how long you wait locally without changing the running command.
 
-Enable `stdin` when the command needs input. With `{ stdin: true }`, TypeScript returns a process with a non-optional `stdin` writer:
+Enable `stdin` when the command needs input. Without it, the server closes the command's stdin at start, so a command that reads stdin sees EOF. With `{ stdin: true }`, TypeScript returns a process with a non-optional `stdin` writer:
 
 ```ts
 const process = await sandbox.commands.start(["cat"], {

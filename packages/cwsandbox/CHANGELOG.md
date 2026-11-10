@@ -20,6 +20,10 @@ SPDX-PackageName: cwsandbox
   List request, so the server returns only that sandbox's snapshots instead of
   every snapshot in the org. Results are unchanged. `state` is still filtered
   client-side.
+- Commands started without `stdin: true` now ask the server to close their
+  stdin at start, so a command that reads stdin (`cat`, `read`) sees EOF
+  instead of waiting until its timeout. Servers that predate this request
+  ignore it and keep stdin open. Matches the Python SDK.
 
 ## 1.1.0
 

@@ -2291,6 +2291,15 @@ export interface ExecStreamInit {
      * @generated from protobuf field: string container = 7
      */
     container: string;
+    /**
+     * Whether the client feeds the process's stdin. Unset or true: stdin frames
+     * feed the process and ExecStreamClose closes its stdin. false: the
+     * process's stdin is at EOF from the start, and stdin and close frames are
+     * ignored. false with tty is INVALID_ARGUMENT (CWSANDBOX_INVALID_REQUEST).
+     *
+     * @generated from protobuf field: optional bool stdin = 8
+     */
+    stdin?: boolean;
 }
 /**
  * @generated from protobuf message coreweave.sandbox.v1.ExecStreamResize
@@ -7465,7 +7474,8 @@ class ExecStreamInit$Type extends MessageType<ExecStreamInit> {
             { no: 4, name: "tty_width", kind: "scalar", T: 13 /*ScalarType.UINT32*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
             { no: 5, name: "tty_height", kind: "scalar", T: 13 /*ScalarType.UINT32*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
             { no: 6, name: "env", kind: "map", K: 9 /*ScalarType.STRING*/, V: { kind: "scalar", T: 9 /*ScalarType.STRING*/ }, options: { "google.api.field_behavior": ["OPTIONAL"] } },
-            { no: 7, name: "container", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } }
+            { no: 7, name: "container", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
+            { no: 8, name: "stdin", kind: "scalar", opt: true, T: 8 /*ScalarType.BOOL*/, options: { "google.api.field_behavior": ["OPTIONAL"] } }
         ]);
     }
     create(value?: PartialMessage<ExecStreamInit>): ExecStreamInit {
@@ -7506,6 +7516,9 @@ class ExecStreamInit$Type extends MessageType<ExecStreamInit> {
                     break;
                 case /* string container */ 7:
                     message.container = reader.string();
+                    break;
+                case /* optional bool stdin */ 8:
+                    message.stdin = reader.bool();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -7556,6 +7569,9 @@ class ExecStreamInit$Type extends MessageType<ExecStreamInit> {
         /* string container = 7; */
         if (message.container !== "")
             writer.tag(7, WireType.LengthDelimited).string(message.container);
+        /* optional bool stdin = 8; */
+        if (message.stdin !== undefined)
+            writer.tag(8, WireType.Varint).bool(message.stdin);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
