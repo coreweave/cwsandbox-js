@@ -15,7 +15,8 @@
  * - client.deleteVolume, which is refused with CWSandboxVolumeInUseError
  *   until mounts have detached and their storage credentials have expired
  *
- * Managed Volumes are gated per-organization; set VOLUME_ID to reuse one.
+ * Managed Volumes are gated per-organization. VOLUME_ID overrides the name of
+ * the Volume this script creates and deletes; it must not already exist.
  */
 
 import { CWSandboxVolumeInUseError } from "@coreweave/cwsandbox";
