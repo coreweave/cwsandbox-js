@@ -176,6 +176,9 @@ pnpm --dir examples/tanstack typecheck
   `updateNetworkConfig` / `deleteNetworkConfig` manage reusable NetworkConfigs.
 - `sandbox.getBuildLogs(service)` returns a short-lived link to the log of a Compose service
   build that failed; `text()` downloads it.
+- `client.createVolume` / `getVolume` / `listVolumes` / `updateVolume` / `validateVolume` /
+  `deleteVolume` / `waitUntilVolumeReady` manage Volumes; mount one with
+  `volumes: [{ name, volumeId, mountPath }]`.
 
 ## Direct sandbox connections
 
@@ -727,27 +730,72 @@ await client.create({
 `stop({ snapshotOnStop })` is not supported. Capture with `sandbox.snapshot()`
 before stop or delete.
 
-### Registered volumes
+### Volumes
 
-Mount an existing registered Volume by adding an entry with `volumeId` to
-`volumes`. Names and mount paths must be unique across scratch and registered
-entries. `subPath` mounts a relative path inside the Volume, and `readOnly`
-mounts it read-only. Registered volumes are not scratches, so `snapshot()`
-ignores them. Scratch-only fields (`size`, `restoreFromSnapshotId`) on a
-registered entry, and `subPath` or `readOnly` on a scratch entry, are rejected.
-`runFromTemplate` accepts registered entries in `volumes` too (with
-`containerImage`). This SDK does not create or manage Volumes.
+A Volume is org-level storage that outlives any sandbox and that several
+sandboxes can mount at once. `createVolume` provisions platform-managed storage
+by default; no bucket, credentials, or runner pin are needed. The `volumeId` is
+a name you choose (`^[a-z][a-z0-9-]{2,62}$`), unique in the organization, and it
+is how you refer to the Volume afterwards. Create returns in `validating`, so
+wait for `ready` before mounting.
 
 ```ts
-await client.create({
+await client.createVolume("team-data", { description: "Shared training data" });
+const volume = await client.waitUntilVolumeReady("team-data");
+console.log(volume.state, volume.locality, volume.source?.managed ? "managed" : "pvc");
+```
+
+Mount it by adding an entry with `volumeId` to `volumes`. In a mount entry,
+`name` is the sandbox-local alias that containers reference, and `volumeId` is
+the Volume itself. Names and mount paths must be unique across scratch and
+registered entries. `subPath` mounts a relative path inside the Volume, and
+`readOnly` mounts it read-only. Registered volumes are not scratches, so
+`snapshot()` ignores them. Scratch-only fields (`size`, `restoreFromSnapshotId`)
+on a registered entry, and `subPath` or `readOnly` on a scratch entry, are
+rejected. `runFromTemplate` accepts registered entries in `volumes` too (with
+`containerImage`).
+
+```ts
+const sandbox = await client.create({
   volumes: [
     { name: "workspace", mountPath: "/workspace" },
-    { name: "datasets", volumeId: "vol-123", mountPath: "/data", readOnly: true },
+    { name: "data", volumeId: "team-data", mountPath: "/mnt/data" },
   ],
 });
+await sandbox.commands.run(["sh", "-c", "echo hello > /mnt/data/hello.txt"]);
+await sandbox.stop();
 
-const attached = await client.listAll({ volumeIds: ["vol-123"] });
+const attached = await client.listAll({ volumeIds: ["team-data"] });
 ```
+
+List, inspect, update the description, re-validate, or delete. Delete fails
+with `CWSandboxVolumeInUseError` while a sandbox is still attached; managed
+storage and its data are removed once attachments have ended.
+
+```ts
+const volumes = await client.listVolumes({ states: ["ready"] });
+await client.updateVolume("team-data", { description: "Shared training data v2" });
+await client.validateVolume("team-data");
+await client.deleteVolume("team-data", { missingOk: true });
+```
+
+To register an existing PersistentVolumeClaim on one of your runners instead,
+pass a `pvc` source. Sandboxes that mount it are scheduled on that runner.
+
+```ts
+await client.createVolume("claim-data", {
+  source: { pvc: { runnerId: "[RUNNER-ID]", namespace: "ml", claimName: "data" } },
+  readOnly: true,
+});
+
+const claim = await client.getVolume("claim-data");
+if (claim.source && "pvc" in claim.source) {
+  console.log(claim.source.pvc.runnerId);
+}
+```
+
+`source` holds exactly one of `pvc` or `managed`; `{ source: { managed: {} } }` is
+the same as omitting it.
 
 ### Object storage access
 
@@ -1649,6 +1697,7 @@ import { CWSandboxTimeoutError } from "@coreweave/cwsandbox";
 import { CWSandboxTransportError } from "@coreweave/cwsandbox";
 import { CWSandboxUnavailableError } from "@coreweave/cwsandbox";
 import { CWSandboxValidationError } from "@coreweave/cwsandbox";
+import { CWSandboxVolumeInUseError } from "@coreweave/cwsandbox";
 import { isCWSandboxError } from "@coreweave/cwsandbox";
 
 try {
@@ -1664,6 +1713,8 @@ try {
     console.error("NetworkConfig changed since it was read; read it again and retry.");
   } else if (error instanceof CWSandboxNetworkConfigInUseError) {
     console.error("Another running sandbox is bound to that NetworkConfig.");
+  } else if (error instanceof CWSandboxVolumeInUseError) {
+    console.error("A sandbox is still attached to that Volume.");
   } else if (error instanceof CWSandboxStreamBackpressureError) {
     console.error("Drain streams faster or use files.readStream / writeStream.");
   } else if (

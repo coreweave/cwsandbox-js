@@ -318,6 +318,27 @@ function createTrackingClient(): TrackingClient {
     async purge() {
       throw new Error("purge not used in these tests.");
     },
+    async createVolume() {
+      throw new Error("createVolume not used in these tests.");
+    },
+    async getVolume() {
+      throw new Error("getVolume not used in these tests.");
+    },
+    async listVolumes() {
+      throw new Error("listVolumes not used in these tests.");
+    },
+    async updateVolume() {
+      throw new Error("updateVolume not used in these tests.");
+    },
+    async deleteVolume() {
+      throw new Error("deleteVolume not used in these tests.");
+    },
+    async validateVolume() {
+      throw new Error("validateVolume not used in these tests.");
+    },
+    async waitUntilVolumeReady() {
+      throw new Error("waitUntilVolumeReady not used in these tests.");
+    },
   };
 
   return {

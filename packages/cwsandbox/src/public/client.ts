@@ -33,6 +33,14 @@ import type {
   SandboxRunFromTemplateOptions,
   SandboxRunOptions,
 } from "./sandbox.js";
+import type {
+  CreateVolumeOptions,
+  DeleteVolumeOptions,
+  ListVolumesOptions,
+  UpdateVolumeOptions,
+  VolumeResult,
+  WaitUntilVolumeReadyOptions,
+} from "./volume.js";
 
 export type WithSandboxCallback<TResult> = (sandbox: Sandbox) => Promise<TResult> | TResult;
 
@@ -123,6 +131,37 @@ export interface SandboxClient {
   ): Promise<NetworkConfigResult>;
   /** Fails with `CWSandboxNetworkConfigInUseError` while a running sandbox uses it. */
   deleteNetworkConfig(networkConfigId: string, options?: DeleteNetworkConfigOptions): Promise<void>;
+  /**
+   * Create a Volume that sandboxes mount with `volumes: [{ volumeId, ... }]`.
+   * Returns at once in `validating`; call `waitUntilVolumeReady` before
+   * mounting. The source defaults to platform-managed storage.
+   *
+   * @param volumeId Caller-chosen, org-unique name (`^[a-z][a-z0-9-]{2,62}$`,
+   *   checked by the backend). It is how the Volume is referenced afterwards.
+   */
+  createVolume(volumeId: string, options?: CreateVolumeOptions): Promise<VolumeResult>;
+  getVolume(volumeId: string, options?: RequestOptions): Promise<VolumeResult>;
+  /** Lists every page. */
+  listVolumes(options?: ListVolumesOptions): Promise<readonly VolumeResult[]>;
+  /** Only `description` is mutable; the source and `readOnly` are fixed at create. */
+  updateVolume(volumeId: string, options: UpdateVolumeOptions): Promise<VolumeResult>;
+  /**
+   * Delete a Volume. Managed storage and its data are removed once attached
+   * sandboxes have ended; a registered PVC keeps its claim and data. Fails
+   * with `CWSandboxVolumeInUseError` while a sandbox is attached.
+   */
+  deleteVolume(volumeId: string, options?: DeleteVolumeOptions): Promise<void>;
+  /** Re-check the backing store and refresh the Volume's state. */
+  validateVolume(volumeId: string, options?: RequestOptions): Promise<VolumeResult>;
+  /**
+   * Poll until the Volume is `ready`. Rejects with `CWSandboxTimeoutError` on
+   * the deadline and with `CWSandboxTransportError` carrying `stateReason`
+   * if the Volume reaches `error`.
+   */
+  waitUntilVolumeReady(
+    volumeId: string,
+    options?: WaitUntilVolumeReadyOptions,
+  ): Promise<VolumeResult>;
   /**
    * Starts a sandbox like `create` / `run` and always stops it after the
    * callback returns or throws. A readiness failure (including abort or

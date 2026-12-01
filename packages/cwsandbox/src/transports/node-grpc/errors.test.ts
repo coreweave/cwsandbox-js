@@ -12,6 +12,8 @@ import {
   CWSandboxFileError,
   CWSandboxNameInUseError,
   CWSandboxNetworkConfigInUseError,
+  CWSandboxVolumeInUseError,
+  CWSandboxVolumeQuotaExceededError,
   CWSandboxNotFoundError,
   CWSandboxNotImplementedError,
   CWSandboxResourceExhaustedError,
@@ -45,6 +47,16 @@ import {
   CWSANDBOX_FSS_SIZE_EXCEEDED,
   CWSANDBOX_SANDBOX_DISPLAY_NAME_IN_USE,
   CWSANDBOX_SANDBOX_NOT_FOUND,
+  CWSANDBOX_VOLUME_BACKEND_NOT_FOUND,
+  CWSANDBOX_VOLUME_IN_USE,
+  CWSANDBOX_VOLUME_NOT_FOUND,
+  CWSANDBOX_VOLUME_NOT_READY,
+  CWSANDBOX_VOLUME_NOT_SNAPSHOTTABLE,
+  CWSANDBOX_VOLUME_PLACEMENT_CONFLICT,
+  CWSANDBOX_VOLUME_QUOTA_EXCEEDED,
+  CWSANDBOX_VOLUME_RUNNER_INELIGIBLE,
+  CWSANDBOX_VOLUME_RUNNER_UNAVAILABLE,
+  CWSANDBOX_VOLUME_TYPE_NOT_SUPPORTED,
 } from "../../internal/error-info.js";
 import { mapGrpcError as mapGrpcErrorImpl, type GrpcErrorContext } from "./errors.js";
 import { statusDetailsMeta } from "./test/status-details.js";
@@ -424,6 +436,68 @@ describe("mapGrpcError", () => {
 
     expect(error).toBeInstanceOf(ErrorClass);
     expect(error.reason).toBe(reason);
+  });
+
+  it.each([
+    { reason: CWSANDBOX_VOLUME_NOT_FOUND, code: "NOT_FOUND", ErrorClass: CWSandboxNotFoundError },
+    {
+      reason: CWSANDBOX_VOLUME_IN_USE,
+      code: "FAILED_PRECONDITION",
+      ErrorClass: CWSandboxVolumeInUseError,
+    },
+    {
+      reason: CWSANDBOX_VOLUME_QUOTA_EXCEEDED,
+      code: "FAILED_PRECONDITION",
+      ErrorClass: CWSandboxVolumeQuotaExceededError,
+    },
+    {
+      reason: CWSANDBOX_VOLUME_RUNNER_UNAVAILABLE,
+      code: "UNAVAILABLE",
+      ErrorClass: CWSandboxUnavailableError,
+    },
+  ] as const)("maps trusted volume $reason on $code", ({ reason, code, ErrorClass }) => {
+    const cause = new RpcError("refused", code, statusDetailsMeta({ errorInfos: [{ reason }] }));
+
+    const error = mapGrpcError(cause, { operation: "Delete volume" });
+
+    expect(error).toBeInstanceOf(ErrorClass);
+    expect(error.reason).toBe(reason);
+  });
+
+  it.each([
+    CWSANDBOX_VOLUME_NOT_READY,
+    CWSANDBOX_VOLUME_PLACEMENT_CONFLICT,
+    CWSANDBOX_VOLUME_TYPE_NOT_SUPPORTED,
+    CWSANDBOX_VOLUME_NOT_SNAPSHOTTABLE,
+    CWSANDBOX_VOLUME_RUNNER_INELIGIBLE,
+    CWSANDBOX_VOLUME_BACKEND_NOT_FOUND,
+  ])("keeps terminal volume reason %s on a plain transport error", (reason) => {
+    const cause = new RpcError(
+      "refused",
+      "FAILED_PRECONDITION",
+      statusDetailsMeta({ errorInfos: [{ reason }] }),
+    );
+
+    const error = mapGrpcError(cause, { operation: "Create sandbox" });
+
+    expect(error).toBeInstanceOf(CWSandboxTransportError);
+    expect(error).not.toBeInstanceOf(CWSandboxUnavailableError);
+    expect(error.reason).toBe(reason);
+    expect(error.domain).toBe(CWSANDBOX_ERROR_DOMAIN);
+  });
+
+  it("does not remap volume reasons under an untrusted domain", () => {
+    const cause = new RpcError(
+      "spoof",
+      "INTERNAL",
+      statusDetailsMeta({
+        errorInfos: [{ domain: "example.com", reason: CWSANDBOX_VOLUME_IN_USE }],
+      }),
+    );
+
+    expect(mapGrpcError(cause, { operation: "Delete volume" })).not.toBeInstanceOf(
+      CWSandboxVolumeInUseError,
+    );
   });
 
   it("maps a trusted display name conflict to CWSandboxNameInUseError", () => {

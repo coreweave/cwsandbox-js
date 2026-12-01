@@ -51,6 +51,14 @@ import type {
   SandboxRunFromTemplateOptions,
   SandboxRunOptions,
 } from "./public/sandbox.js";
+import type {
+  CreateVolumeOptions,
+  DeleteVolumeOptions,
+  ListVolumesOptions,
+  UpdateVolumeOptions,
+  VolumeResult,
+  WaitUntilVolumeReadyOptions,
+} from "./public/volume.js";
 import {
   createNetworkConfigRecord,
   deleteNetworkConfigRecord,
@@ -60,6 +68,15 @@ import {
 } from "./runtime/network-config.js";
 import { SandboxList } from "./runtime/sandbox-list.js";
 import { getSnapshotRecord, listSnapshotRecords } from "./runtime/snapshot-inspect.js";
+import {
+  createVolumeRecord,
+  deleteVolumeRecord,
+  getVolumeRecord,
+  listVolumeRecords,
+  updateVolumeRecord,
+  validateVolumeRecord,
+  waitUntilVolumeReady,
+} from "./runtime/volume.js";
 import { Sandbox as SandboxImpl } from "./sandbox.js";
 import type { SandboxTransport } from "./transport.js";
 import type { FileAdapter } from "./transport/file-adapter.js";
@@ -383,6 +400,43 @@ export class SandboxClient implements SandboxClientInterface {
     options: DeleteNetworkConfigOptions = {},
   ): Promise<void> {
     await deleteNetworkConfigRecord(this.transport, networkConfigId, options);
+  }
+
+  public async createVolume(
+    volumeId: string,
+    options: CreateVolumeOptions = {},
+  ): Promise<VolumeResult> {
+    return createVolumeRecord(this.transport, volumeId, options);
+  }
+
+  public async getVolume(volumeId: string, options: RequestOptions = {}): Promise<VolumeResult> {
+    return getVolumeRecord(this.transport, volumeId, options);
+  }
+
+  public async listVolumes(options: ListVolumesOptions = {}): Promise<readonly VolumeResult[]> {
+    return listVolumeRecords(this.transport, options);
+  }
+
+  public async updateVolume(volumeId: string, options: UpdateVolumeOptions): Promise<VolumeResult> {
+    return updateVolumeRecord(this.transport, volumeId, options);
+  }
+
+  public async deleteVolume(volumeId: string, options: DeleteVolumeOptions = {}): Promise<void> {
+    await deleteVolumeRecord(this.transport, volumeId, options);
+  }
+
+  public async validateVolume(
+    volumeId: string,
+    options: RequestOptions = {},
+  ): Promise<VolumeResult> {
+    return validateVolumeRecord(this.transport, volumeId, options);
+  }
+
+  public async waitUntilVolumeReady(
+    volumeId: string,
+    options: WaitUntilVolumeReadyOptions = {},
+  ): Promise<VolumeResult> {
+    return waitUntilVolumeReady(this.transport, volumeId, options);
   }
 
   public async withSandbox<TResult>(

@@ -338,6 +338,28 @@ export class CWSandboxNetworkConfigInUseError extends CWSandboxTransportError {
 }
 
 /**
+ * The Volume is attached to a sandbox that has not ended, so it cannot be
+ * deleted yet. Emitted for trusted `CWSANDBOX_VOLUME_IN_USE`.
+ */
+export class CWSandboxVolumeInUseError extends CWSandboxTransportError {
+  public constructor(message: string, options: CWSandboxTransportErrorOptions = {}) {
+    super(message, options, "transport_error");
+    this.name = "CWSandboxVolumeInUseError";
+  }
+}
+
+/**
+ * The organization has reached its Volume limit. Delete a Volume or ask for
+ * a higher limit. Emitted for trusted `CWSANDBOX_VOLUME_QUOTA_EXCEEDED`.
+ */
+export class CWSandboxVolumeQuotaExceededError extends CWSandboxTransportError {
+  public constructor(message: string, options: CWSandboxTransportErrorOptions = {}) {
+    super(message, options, "transport_error");
+    this.name = "CWSandboxVolumeQuotaExceededError";
+  }
+}
+
+/**
  * Another active sandbox in the organization already uses the requested
  * `displayName`. The name becomes free once that sandbox is terminal.
  * Emitted for trusted `CWSANDBOX_SANDBOX_DISPLAY_NAME_IN_USE`.

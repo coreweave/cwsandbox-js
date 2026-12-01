@@ -38,6 +38,8 @@ export {
   CWSandboxTransportError,
   type CWSandboxTransportErrorOptions,
   type CWSandboxTransportKind,
+  CWSandboxVolumeInUseError,
+  CWSandboxVolumeQuotaExceededError,
   CWSandboxUnavailableError,
   CWSandboxValidationError,
   type FieldViolation,
@@ -150,6 +152,19 @@ export type {
   NetworkConfigUpdateField,
   UpdateNetworkConfigOptions,
 } from "./public/network-config.js";
+export type {
+  CreateVolumeOptions,
+  DeleteVolumeOptions,
+  ListVolumesOptions,
+  ManagedVolumeSource,
+  PvcVolumeSource,
+  UpdateVolumeOptions,
+  VolumeLocality,
+  VolumeResult,
+  VolumeSource,
+  VolumeState,
+  WaitUntilVolumeReadyOptions,
+} from "./public/volume.js";
 export type {
   GpuSpec,
   ResourceOptions,

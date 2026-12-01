@@ -9,6 +9,7 @@ import { CWSandboxConfigurationError } from "../../errors.js";
 import { DEFAULT_GRPC_MAX_MESSAGE_LENGTH_BYTES } from "../../internal/file-limits.js";
 import { NetworkConfigServiceClient } from "./generated/coreweave/sandbox/v1/network_config.client.js";
 import { SandboxServiceClient } from "./generated/coreweave/sandbox/v1/sandbox.client.js";
+import { VolumeServiceClient } from "./generated/coreweave/sandbox/v1/volume.client.js";
 
 /**
  * HTTP/2 receive window per stream and per connection. grpc-js defaults to
@@ -38,6 +39,7 @@ export interface GrpcClientOptions {
 export interface GrpcClients {
   readonly client: SandboxServiceClient;
   readonly networkConfigClient: NetworkConfigServiceClient;
+  readonly volumeClient: VolumeServiceClient;
 }
 
 export function createGrpcClients(options: GrpcClientOptions): GrpcClients {
@@ -54,6 +56,7 @@ export function createGrpcClients(options: GrpcClientOptions): GrpcClients {
   return {
     client: new SandboxServiceClient(transport),
     networkConfigClient: new NetworkConfigServiceClient(transport),
+    volumeClient: new VolumeServiceClient(transport),
   };
 }
 

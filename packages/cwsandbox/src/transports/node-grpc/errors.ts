@@ -21,6 +21,8 @@ import {
   CWSandboxTimeoutError,
   CWSandboxTransportError,
   CWSandboxUnavailableError,
+  CWSandboxVolumeInUseError,
+  CWSandboxVolumeQuotaExceededError,
   type CWSandboxTransportErrorOptions,
 } from "../../errors.js";
 import {
@@ -38,6 +40,9 @@ import {
   CWSANDBOX_RUNNER_SHARD_RETIRING,
   CWSANDBOX_SANDBOX_DISPLAY_NAME_IN_USE,
   CWSANDBOX_SANDBOX_NOT_FOUND,
+  CWSANDBOX_VOLUME_IN_USE,
+  CWSANDBOX_VOLUME_NOT_FOUND,
+  CWSANDBOX_VOLUME_QUOTA_EXCEEDED,
   FILE_ERROR_REASONS,
   UNAVAILABLE_REASONS,
 } from "../../internal/error-info.js";
@@ -70,7 +75,8 @@ export function mapGrpcError(error: unknown, context: GrpcErrorContext): CWSandb
       if (
         reason === CWSANDBOX_SANDBOX_NOT_FOUND ||
         reason === CWSANDBOX_FSS_NOT_FOUND ||
-        reason === CWSANDBOX_NETWORK_CONFIG_NOT_FOUND
+        reason === CWSANDBOX_NETWORK_CONFIG_NOT_FOUND ||
+        reason === CWSANDBOX_VOLUME_NOT_FOUND
       ) {
         return new CWSandboxNotFoundError(message, details);
       }
@@ -91,6 +97,12 @@ export function mapGrpcError(error: unknown, context: GrpcErrorContext): CWSandb
       }
       if (reason === CWSANDBOX_NETWORK_CONFIG_IN_USE) {
         return new CWSandboxNetworkConfigInUseError(message, details);
+      }
+      if (reason === CWSANDBOX_VOLUME_IN_USE) {
+        return new CWSandboxVolumeInUseError(message, details);
+      }
+      if (reason === CWSANDBOX_VOLUME_QUOTA_EXCEEDED) {
+        return new CWSandboxVolumeQuotaExceededError(message, details);
       }
       if (reason === CWSANDBOX_SANDBOX_DISPLAY_NAME_IN_USE) {
         return new CWSandboxNameInUseError(message, details);

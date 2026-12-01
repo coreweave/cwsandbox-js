@@ -31,6 +31,7 @@ import type {
   StopOptions,
 } from "../public/sandbox.js";
 import type { Secrets } from "../public/secrets.js";
+import type { VolumeResult, VolumeSource, VolumeState } from "../public/volume.js";
 
 export interface ListFileSystemSnapshotsRequest extends RequestOptions {
   readonly pageToken?: string;
@@ -191,4 +192,42 @@ export interface UpdateNetworkConfigRequest extends RequestOptions {
 export interface DeleteNetworkConfigRequest extends RequestOptions {
   readonly allowMissing?: boolean;
   readonly networkConfigId: string;
+}
+
+export interface CreateVolumeRequest extends RequestOptions {
+  readonly description?: string;
+  readonly readOnly?: boolean;
+  readonly requestId?: string;
+  readonly source: VolumeSource;
+  readonly volumeId: string;
+}
+
+export interface GetVolumeRequest extends RequestOptions {
+  readonly volumeId: string;
+}
+
+export interface ListVolumesRequest extends RequestOptions {
+  readonly pageToken?: string;
+  readonly runnerIds?: readonly string[];
+  readonly states?: readonly VolumeState[];
+}
+
+export interface ListVolumesResult {
+  readonly nextPageToken?: string;
+  readonly volumes: readonly VolumeResult[];
+}
+
+export interface UpdateVolumeRequest extends RequestOptions {
+  readonly description: string;
+  readonly volumeId: string;
+}
+
+export interface DeleteVolumeRequest extends RequestOptions {
+  readonly allowMissing?: boolean;
+  readonly force?: boolean;
+  readonly volumeId: string;
+}
+
+export interface ValidateVolumeRequest extends RequestOptions {
+  readonly volumeId: string;
 }

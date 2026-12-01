@@ -18,6 +18,7 @@ import type {
   ProcessResult,
   SandboxStatus,
   TerminalSession,
+  VolumeResult,
 } from "../index.js";
 import type { SandboxTransport } from "../transport.js";
 import type { FileAdapter } from "../transport/file-adapter.js";
@@ -47,6 +48,23 @@ export function createFakeNetworkConfig(
     etag: "etag-1",
     platformManaged: false,
     unsupportedFields: [],
+    ...overrides,
+  };
+}
+
+export function createFakeVolume(
+  volumeId: string,
+  overrides: Partial<VolumeResult> = {},
+): VolumeResult {
+  return {
+    volumeId,
+    source: { managed: {} },
+    readOnly: false,
+    description: "",
+    state: "ready",
+    locality: "global",
+    accessModes: [],
+    attachedSandboxCount: 0,
     ...overrides,
   };
 }
@@ -284,6 +302,29 @@ export function createFakeTransport(
     },
     async deleteNetworkConfig() {
       return undefined;
+    },
+    async createVolume(request) {
+      return createFakeVolume(request.volumeId, {
+        source: request.source,
+        readOnly: request.readOnly === true,
+        description: request.description ?? "",
+        state: "validating",
+      });
+    },
+    async getVolume(request) {
+      return createFakeVolume(request.volumeId);
+    },
+    async listVolumes() {
+      return { volumes: [] };
+    },
+    async updateVolume(request) {
+      return createFakeVolume(request.volumeId, { description: request.description });
+    },
+    async deleteVolume() {
+      return undefined;
+    },
+    async validateVolume(request) {
+      return createFakeVolume(request.volumeId);
     },
     async exec(request) {
       return createProcessResult(request.command);

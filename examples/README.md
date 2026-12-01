@@ -60,6 +60,7 @@ One workspace package with self-contained scripts (same deps). Typecheck is part
 | `https-share-token.ts`      | share-token HTTPS + header fetch              | `pnpm --dir examples/sdk https-share-token`                  |
 | `tls-passthrough.ts`        | public TLS passthrough + SNI GET              | `pnpm --dir examples/sdk tls-passthrough`                    |
 | `network-config.ts`         | live network update + reusable NetworkConfig  | `pnpm --dir examples/sdk network-config`                     |
+| `volumes.ts`                | managed Volume shared by two sandboxes        | `pnpm --dir examples/sdk volumes`                            |
 
 Typecheck (also covered by root `pnpm check`):
 
