@@ -338,9 +338,8 @@ export class CWSandboxNetworkConfigInUseError extends CWSandboxTransportError {
 }
 
 /**
- * The Volume cannot be deleted yet: a sandbox is still attached, or the last
- * sandbox ended recently and the storage credentials it was issued have not
- * expired. Retry later. Emitted for trusted `CWSANDBOX_VOLUME_IN_USE`.
+ * The Volume is still in use, so it cannot be deleted yet. Emitted for
+ * trusted `CWSANDBOX_VOLUME_IN_USE`.
  */
 export class CWSandboxVolumeInUseError extends CWSandboxTransportError {
   public constructor(message: string, options: CWSandboxTransportErrorOptions = {}) {

@@ -148,9 +148,7 @@ export interface SandboxClient {
   /**
    * Delete a Volume. Managed storage and its data are removed once the delete
    * is accepted; a registered PVC keeps its claim and data. Fails with
-   * `CWSandboxVolumeInUseError` while a sandbox is attached, and for a while
-   * after the last sandbox ends, until the storage credentials it was issued
-   * expire. Retrying later succeeds.
+   * `CWSandboxVolumeInUseError` while the Volume is still in use.
    */
   deleteVolume(volumeId: string, options?: DeleteVolumeOptions): Promise<void>;
   /** Re-check the backing store and refresh the Volume's state. */

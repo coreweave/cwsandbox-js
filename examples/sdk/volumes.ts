@@ -12,8 +12,7 @@
  *   sandbox-local alias, `volumeId` is the Volume
  * - a second sandbox reading what the first wrote
  * - client.getVolume / attachedSandboxCount while both are attached
- * - client.deleteVolume, which is refused with CWSandboxVolumeInUseError
- *   until mounts have detached and their storage credentials have expired
+ * - client.deleteVolume, refused with CWSandboxVolumeInUseError while in use
  *
  * Managed Volumes are gated per-organization. VOLUME_ID overrides the name of
  * the Volume this script creates and deletes; it must not already exist.
@@ -73,7 +72,7 @@ async function main(): Promise<void> {
   }
 }
 
-/** Issued storage credentials outlive the sandboxes; until they expire, delete is refused. */
+/** Delete is refused while the Volume is still in use; the caller retries later. */
 async function deleteVolumeWhenReleased(
   client: ReturnType<typeof createSandboxClientFromEnv>,
   volumeId: string,

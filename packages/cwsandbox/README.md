@@ -769,10 +769,8 @@ const attached = await client.listAll({ volumeIds: ["team-data"] });
 ```
 
 List, inspect, update the description, re-validate, or delete. Delete fails
-with `CWSandboxVolumeInUseError` while a sandbox is still attached, and for a
-while after the last sandbox ends, until the storage credentials it was issued
-expire; retrying later succeeds. Managed storage and its data are removed once
-the delete is accepted.
+with `CWSandboxVolumeInUseError` while the Volume is still in use; managed
+storage and its data are removed once the delete is accepted.
 
 ```ts
 const volumes = await client.listVolumes({ states: ["ready"] });
