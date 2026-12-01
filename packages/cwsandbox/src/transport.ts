@@ -14,7 +14,6 @@ import type { LogEntryStream, LogRawStream, LogStream } from "./public/logs.js";
 import type { NetworkConfigResult } from "./public/network-config.js";
 import type {
   FileSystemSnapshotResult,
-  GetSandboxResult,
   ListSandboxesOptions,
   ListSandboxesResult,
   PurgeOptions,
@@ -35,6 +34,7 @@ import type {
   GetFileSystemSnapshotRequest,
   GetNetworkConfigRequest,
   GetRunnerRequest,
+  GetSandboxRecord,
   GetSandboxRequest,
   ListFileSystemSnapshotsRequest,
   ListFileSystemSnapshotsResult,
@@ -50,6 +50,7 @@ import type {
   StreamLogsRequest,
   StopSandboxAlreadyGone,
   StopSandboxRequest,
+  StopSandboxSnapshots,
   UpdateNetworkConfigRequest,
   CreateVolumeRequest,
   DeleteVolumeRequest,
@@ -65,7 +66,7 @@ export interface SandboxTransport {
   start(request: StartSandboxRequest): Promise<StartSandboxResult>;
   startFromTemplate(request: StartSandboxFromTemplateRequest): Promise<StartSandboxResult>;
   startFromFile(request: StartSandboxFromFileRequest): Promise<StartSandboxResult>;
-  get(request: GetSandboxRequest): Promise<GetSandboxResult>;
+  get(request: GetSandboxRequest): Promise<GetSandboxRecord>;
   getBuildLogs(request: GetBuildLogsRequest): Promise<GetBuildLogsResult>;
   list(options: ListSandboxesOptions): Promise<ListSandboxesResult>;
   delete(request: DeleteSandboxRequest): Promise<void>;
@@ -103,5 +104,5 @@ export interface SandboxTransport {
   startCommand(request: StartCommandRequest): Promise<CommandProcess | CommandProcessWithStdin>;
   startShell(request: StartShellRequest): Promise<TerminalSession>;
   streamLogs(request: StreamLogsRequest): Promise<LogEntryStream | LogRawStream | LogStream>;
-  stop(request: StopSandboxRequest): Promise<void | StopSandboxAlreadyGone>;
+  stop(request: StopSandboxRequest): Promise<void | StopSandboxAlreadyGone | StopSandboxSnapshots>;
 }

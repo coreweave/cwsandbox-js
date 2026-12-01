@@ -1022,8 +1022,10 @@ test("public API types", async () => {
   // @ts-expect-error profileNames is not supported in v1.
   void client.listAll({ profileNames: ["default"] });
 
-  // @ts-expect-error snapshotOnStop remains unsupported; use sandbox.snapshot().
-  sandbox.stop({ snapshotOnStop: true });
+  expectTypeOf(
+    sandbox.stop({ requestId: "stop-1", snapshotOnStop: true, waitForSnapshot: false }),
+  ).toEqualTypeOf<Promise<void>>();
+  expectTypeOf(sandbox.fileSystemSnapshotId).toEqualTypeOf<string | undefined>();
   expectTypeOf(sandbox.stop({ missingOk: true })).toEqualTypeOf<Promise<void>>();
   expectTypeOf(sandbox.delete()).toEqualTypeOf<Promise<void>>();
   expectTypeOf(sandbox.delete({ missingOk: true })).toEqualTypeOf<Promise<void>>();

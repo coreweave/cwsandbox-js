@@ -15,7 +15,6 @@ import type { LogEntryStream, LogRawStream, LogStream } from "../../public/logs.
 import type { NetworkConfigResult } from "../../public/network-config.js";
 import type {
   FileSystemSnapshotResult,
-  GetSandboxResult,
   ListSandboxesOptions,
   ListSandboxesResult,
   PurgeOptions,
@@ -37,6 +36,7 @@ import type {
   GetFileSystemSnapshotRequest,
   GetNetworkConfigRequest,
   GetRunnerRequest,
+  GetSandboxRecord,
   GetSandboxRequest,
   ListFileSystemSnapshotsRequest,
   ListFileSystemSnapshotsResult,
@@ -51,6 +51,7 @@ import type {
   StartSandboxRequest,
   StopSandboxAlreadyGone,
   StopSandboxRequest,
+  StopSandboxSnapshots,
   StreamLogsRequest,
   UpdateNetworkConfigRequest,
   CreateVolumeRequest,
@@ -107,6 +108,7 @@ import {
   toProtoCreateVolumeRequest,
   toProtoListVolumesRequest,
   toProtoUpdateVolumeRequest,
+  toScratchVolumeNames,
   toSdkBuildLogs,
   toSdkFileSystemSnapshot,
   toSdkGetSandboxResult,
@@ -217,7 +219,7 @@ export class GrpcSandboxTransport implements SandboxTransport {
     return toSdkStartSandboxResult(response);
   }
 
-  public async get(request: GetSandboxRequest): Promise<GetSandboxResult> {
+  public async get(request: GetSandboxRequest): Promise<GetSandboxRecord> {
     const call = async (timeoutMs: number | undefined) =>
       this.client.getSandbox(
         {
@@ -241,7 +243,10 @@ export class GrpcSandboxTransport implements SandboxTransport {
       request.sandboxId,
     );
 
-    return toSdkGetSandboxResult(response);
+    const result = toSdkGetSandboxResult(response);
+    const scratchVolumeNames =
+      request.includeScratchVolumeNames === true ? toScratchVolumeNames(response) : undefined;
+    return scratchVolumeNames === undefined ? result : { ...result, scratchVolumeNames };
   }
 
   public async getBuildLogs(request: GetBuildLogsRequest): Promise<GetBuildLogsResult> {
@@ -739,7 +744,12 @@ export class GrpcSandboxTransport implements SandboxTransport {
     }
   }
 
-  public async stop(request: StopSandboxRequest): Promise<void | StopSandboxAlreadyGone> {
+  public async stop(
+    request: StopSandboxRequest,
+  ): Promise<void | StopSandboxAlreadyGone | StopSandboxSnapshots> {
+    if (request.snapshotVolumes !== undefined && request.snapshotVolumes.length > 0) {
+      return this.stopWithSnapshot(request);
+    }
     const alreadyGone = await withGrpcErrorMapping(
       "Stop sandbox",
       () => this.deleteWithRetry(request, "Stop sandbox"),
@@ -747,6 +757,21 @@ export class GrpcSandboxTransport implements SandboxTransport {
     );
     this.directDataPlane.discardSandbox(request.sandboxId);
     return alreadyGone ? { alreadyGone: true } : undefined;
+  }
+
+  /**
+   * Sent once and never retried: a replay could take a second snapshot. A
+   * caller that retries the stop reuses `requestId` to get the same snapshot.
+   */
+  private async stopWithSnapshot(request: StopSandboxRequest): Promise<StopSandboxSnapshots> {
+    const response = await withGrpcErrorMapping(
+      "Stop sandbox",
+      () =>
+        this.client.deleteSandbox(toProtoDeleteRequest(request), toRpcOptions(request)).response,
+      request.sandboxId,
+    );
+    this.directDataPlane.discardSandbox(request.sandboxId);
+    return { fileSystemSnapshotIds: [...response.fileSystemSnapshotIds] };
   }
 
   /**
@@ -763,9 +788,8 @@ export class GrpcSandboxTransport implements SandboxTransport {
         async (timeoutMs) => {
           attempts += 1;
           // Preserve NOT_FOUND on retries: allowMissing would hide absence as an
-          // empty success and make stop() poll a missing sandbox.
-          // Revisit this before adding snapshot-on-delete: allowMissing is part
-          // of the snapshot request identity.
+          // empty success and make stop() poll a missing sandbox. Snapshot stops
+          // never come here, so a retry cannot change a snapshot request.
           await this.client.deleteSandbox(
             toProtoDeleteRequest(attempts > 1 ? { ...request, allowMissing: false } : request),
             toRpcOptions({

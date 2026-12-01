@@ -863,13 +863,26 @@ export function toProtoListSandboxesRequest(
 export function toProtoDeleteRequest(request: {
   readonly allowMissing?: boolean;
   readonly gracefulShutdownSeconds?: number;
+  readonly requestId?: string;
   readonly sandboxId: string;
+  readonly snapshotVolumes?: readonly string[];
 }): ReturnType<typeof DeleteSandboxRequest.create> {
   return DeleteSandboxRequest.create({
     allowMissing: request.allowMissing === true,
     gracePeriodSeconds: request.gracefulShutdownSeconds ?? 0,
     sandboxId: request.sandboxId,
+    ...(request.snapshotVolumes === undefined
+      ? {}
+      : { snapshotVolumes: [...request.snapshotVolumes] }),
+    ...(request.requestId === undefined ? {} : { requestId: request.requestId }),
   });
+}
+
+/** Names of the spec's scratch volumes, in order. An unset source is scratch. */
+export function toScratchVolumeNames(sandbox: ProtoSandboxMessage): string[] | undefined {
+  return sandbox.spec?.volumes
+    .filter((volume) => volume.source.oneofKind !== "volumeId")
+    .map((volume) => volume.name);
 }
 
 export function toProtoStreamLogsRequest(request: {

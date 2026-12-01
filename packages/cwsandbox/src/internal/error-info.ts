@@ -76,6 +76,10 @@ export const CWSANDBOX_VOLUME_BACKEND_NOT_FOUND = "CWSANDBOX_VOLUME_BACKEND_NOT_
 export const CWSANDBOX_VOLUME_IN_USE = "CWSANDBOX_VOLUME_IN_USE";
 export const CWSANDBOX_VOLUME_QUOTA_EXCEEDED = "CWSANDBOX_VOLUME_QUOTA_EXCEEDED";
 
+// Request-shape reasons
+/** Also a delete that asks for a snapshot of a missing or stopping sandbox. */
+export const CWSANDBOX_INVALID_REQUEST = "CWSANDBOX_INVALID_REQUEST";
+
 // Timeout reasons
 export const CWSANDBOX_COMMAND_TIMEOUT = "CWSANDBOX_COMMAND_TIMEOUT";
 

@@ -535,14 +535,37 @@ export interface SandboxRunFromFileOptions
 export interface StopOptions extends RequestOptions {
   /**
    * Seconds to wait for a graceful shutdown. Defaults to 10. Pass `0` to kill
-   * immediately. Standalone `delete()` does not use this default.
+   * immediately. Standalone `delete()` does not use this default. With
+   * `snapshotOnStop`, the grace period starts after the snapshot is taken.
    */
   readonly gracefulShutdownSeconds?: Seconds;
   /**
    * When true, treat a missing sandbox (gRPC `NOT_FOUND` or trusted
-   * `CWSANDBOX_SANDBOX_NOT_FOUND`) as success. Defaults to `false`.
+   * `CWSANDBOX_SANDBOX_NOT_FOUND`) as success. Defaults to `false`. With
+   * `snapshotOnStop`, a missing sandbox throws
+   * `CWSandboxSnapshotOnStopConflictError` instead.
    */
   readonly missingOk?: boolean;
+  /**
+   * Snapshot the sandbox's scratch volumes before it shuts down, then read
+   * the ID from `sandbox.fileSystemSnapshotId`. Throws
+   * `CWSandboxSnapshotOnStopConflictError` rather than stopping without a
+   * snapshot when the sandbox is already stopping or stopped, or when a plain
+   * `stop()` already ran on this handle. Defaults to `false`.
+   */
+  readonly snapshotOnStop?: boolean;
+  /**
+   * With `snapshotOnStop`, wait for the snapshot to be ready (up to 600s)
+   * before waiting for the sandbox to stop; a failed snapshot throws.
+   * Defaults to `true`. Only valid with `snapshotOnStop: true`.
+   */
+  readonly waitForSnapshot?: boolean;
+  /**
+   * With `snapshotOnStop`, a key that makes a repeated stop return the
+   * original snapshot instead of taking another. Only valid with
+   * `snapshotOnStop: true`.
+   */
+  readonly requestId?: string;
 }
 
 export interface DeleteOptions extends RequestOptions {
@@ -760,6 +783,11 @@ export interface Sandbox {
   readonly statusReason: string | undefined;
   /** Client time when this handle last applied a backend status response. */
   readonly statusUpdatedAt?: Date | undefined;
+  /**
+   * Snapshot taken by `stop({ snapshotOnStop: true })` on this handle, set
+   * once the stop request is accepted. `undefined` otherwise.
+   */
+  readonly fileSystemSnapshotId?: string | undefined;
   exec(command: CommandInput, options?: ExecOptions): Promise<ProcessResult>;
   inspect(options?: RequestOptions): Promise<GetSandboxResult>;
   getStatus(options?: RequestOptions): Promise<SandboxStatus>;

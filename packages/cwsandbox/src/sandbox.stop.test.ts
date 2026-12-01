@@ -62,14 +62,6 @@ describe("Sandbox.stop terminal wait", () => {
     expect(sandbox.status).toBe("completed");
   });
 
-  it("rejects snapshotOnStop and tells callers to use snapshot()", async () => {
-    const sandbox = await createClient().run(["echo", "hello"], { waitUntilRunning: false });
-
-    await expect(sandbox.stop({ snapshotOnStop: true } as never)).rejects.toThrow(
-      /use sandbox\.snapshot\(\)/,
-    );
-  });
-
   it("resolves when the sandbox ends failed", async () => {
     const statuses: SandboxStatus[] = ["running", "failed"];
     const transport: SandboxTransport = {
