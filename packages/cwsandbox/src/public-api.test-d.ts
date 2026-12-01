@@ -80,6 +80,9 @@ import {
   type RunnerResources,
   type Sandbox,
   type SandboxAnnotations,
+  type SandboxAuth,
+  type SandboxAuthHeaders,
+  type SandboxAuthStrategy,
   type SandboxClient,
   type SandboxContainerStatus,
   type SandboxControl,
@@ -111,6 +114,7 @@ import {
   type WaitTargetStatus,
 } from "./index.js";
 import {
+  apiKeyAuth,
   createSandboxClient,
   createSandboxClientFromEnv,
   type NodeSandboxClientOptions,
@@ -144,6 +148,16 @@ test("public API types", async () => {
   expectTypeOf(createSandboxClientFromEnv(nodeEnv)).toEqualTypeOf<SandboxClient>();
   expectTypeOf(createWandbSubpathClient(wandbOptions)).toEqualTypeOf<SandboxClient>();
   expectTypeOf(createWandbSubpathClientFromEnv(wandbEnvironment)).toEqualTypeOf<SandboxClient>();
+
+  const authStrategy: SandboxAuthStrategy = {
+    headers: async () => apiKeyAuth("test-key"),
+  };
+  expectTypeOf(apiKeyAuth).returns.toEqualTypeOf<SandboxAuthHeaders>();
+  expectTypeOf<NodeSandboxClientOptions["auth"]>().toEqualTypeOf<SandboxAuth | undefined>();
+  expectTypeOf(createSandboxClient({ auth: authStrategy })).toEqualTypeOf<SandboxClient>();
+  expectTypeOf(
+    createSandboxClient({ auth: { "x-api-key": "test-key" } }),
+  ).toEqualTypeOf<SandboxClient>();
 
   expectTypeOf(DEFAULT_KEEP_ALIVE_COMMAND).toExtend<CommandInput>();
   expectTypeOf(DEFAULT_GRACEFUL_SHUTDOWN_SECONDS).toEqualTypeOf<10>();

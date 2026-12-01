@@ -70,6 +70,37 @@ the password for `api.wandb.ai` or `wandb.ai` in `~/.netrc`. The W&B wrapper sen
 entity/project headers, and `x-sandbox-integration: js-sdk` to the sandbox gateway.
 Both version headers use this package's version for now.
 
+To supply your own credentials, pass `auth` to the Node `createSandboxClient()` instead
+of `apiKey`. `auth` is either a static headers object or a strategy whose `headers()`
+method the client calls before every API request, so it can return a refreshed token:
+
+```ts
+import { readFile } from "node:fs/promises";
+
+import type { SandboxAuthStrategy } from "@coreweave/cwsandbox";
+import { apiKeyAuth, createSandboxClient } from "@coreweave/cwsandbox/node";
+
+// Re-read a mounted secret on each request so a rotated key is picked up.
+const auth: SandboxAuthStrategy = {
+  async headers() {
+    return apiKeyAuth(await readFile("/var/run/secrets/cwsandbox/api-key", "utf8"));
+  },
+};
+
+const client = createSandboxClient({ auth });
+```
+
+`apiKeyAuth(apiKey)` returns the `authorization: Bearer ...` header that `apiKey` and
+`createSandboxClientFromEnv()` send, and `toWandbMetadata()` from
+`@coreweave/cwsandbox/wandb` returns the W&B headers, so either can be passed as `auth`
+or returned from a strategy. Pass `apiKey` or `auth`, not both. Auth applies to the
+whole client; it cannot be changed per call. `headers()` runs before each request,
+including each stream and each direct-connection credential request, so cache inside it
+if fetching a token is slow. If `headers()` throws, rejects, or returns anything other
+than an object of strings, that request fails with `CWSandboxAuthenticationError` and is
+not sent. Direct sandbox connections authenticate with their own client certificate and
+never send these headers.
+
 ## Entrypoints
 
 The root package is transport-neutral and contains public types, errors, and client interfaces:

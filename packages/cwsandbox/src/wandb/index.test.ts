@@ -9,8 +9,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { SandboxClient } from "../client.js";
-import { CWSandboxConfigurationError } from "../errors.js";
+import { CWSandboxConfigurationError, CWSandboxNotFoundError } from "../errors.js";
 import { parseWandbApiKeyFromNetrc, resolveWandbApiKey } from "../integrations/wandb/auth.js";
+import { startHeaderCaptureServer } from "../test/header-capture-server.js";
 import { createSandboxClient, createSandboxClientFromEnv, toWandbMetadata } from "./index.js";
 
 const SOURCE_TEST_VERSION = "unknown";
@@ -34,6 +35,34 @@ describe("W&B wrapper entrypoint", () => {
     });
 
     expect(client).toBeInstanceOf(SandboxClient);
+  });
+
+  it("sends W&B auth headers on gateway requests", async () => {
+    const server = await startHeaderCaptureServer();
+    try {
+      const client = createSandboxClient({
+        apiKey: "wandb-key",
+        baseUrl: server.baseUrl,
+        entity: "team",
+        env: {},
+        project: "project",
+      });
+
+      await expect(client.list()).rejects.toThrow(CWSandboxNotFoundError);
+
+      expect(server.requests).toHaveLength(1);
+      expect(server.requests[0]?.headers).toMatchObject({
+        "x-cwsandbox-client-version": SOURCE_TEST_VERSION,
+        "x-entity-id": "team",
+        "x-project-name": "project",
+        "x-sandbox-integration": "js-sdk",
+        "x-wandb-api-key": "wandb-key",
+        "x-wandb-sdk-version": SOURCE_TEST_VERSION,
+      });
+      expect(server.requests[0]?.headers["authorization"]).toBeUndefined();
+    } finally {
+      server.close();
+    }
   });
 
   it("does not use CWSANDBOX_API_KEY as W&B credentials", () => {
