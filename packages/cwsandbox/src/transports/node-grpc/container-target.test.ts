@@ -17,6 +17,7 @@ type Route = "direct" | "gateway";
 
 interface Recorded {
   readonly container: string;
+  readonly stdin?: boolean;
 }
 
 function recordingClient() {
@@ -123,6 +124,8 @@ describe.each<Route>(["gateway", "direct"])("container target over %s", (route) 
 
     expect(recorder.unary.map((request) => request.container)).toEqual(["sidecar"]);
     expect(recorder.streamInits.map((init) => init.container)).toEqual(["sidecar", "sidecar"]);
+    // The server rejects stdin: false on a TTY, so the shell leaves it unset.
+    expect(recorder.streamInits.map((init) => init.stdin)).toEqual([false, undefined]);
     expect(recorder.logs.map((request) => request.container)).toEqual(["sidecar"]);
   });
 
@@ -158,6 +161,8 @@ describe.each<Route>(["gateway", "direct"])("container target over %s", (route) 
       "sidecar",
       "sidecar",
     ]);
+    // writeStream sends the file on stdin, so it must not ask for no stdin.
+    expect(recorder.streamInits.map((init) => init.stdin)).toEqual([false, false, undefined]);
   });
 
   it("targets the primary when container is omitted or blank", async () => {

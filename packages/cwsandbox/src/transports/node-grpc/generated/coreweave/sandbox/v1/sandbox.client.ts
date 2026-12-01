@@ -15,6 +15,10 @@ import type { ReadFileResponse } from "./sandbox.js";
 import type { ReadFileRequest } from "./sandbox.js";
 import type { WriteFileResponse } from "./sandbox.js";
 import type { WriteFileRequest } from "./sandbox.js";
+import type { DeleteSandboxLogsResponse } from "./sandbox.js";
+import type { DeleteSandboxLogsRequest } from "./sandbox.js";
+import type { ListSandboxLogsResponse } from "./sandbox.js";
+import type { ListSandboxLogsRequest } from "./sandbox.js";
 import type { LogEntry } from "./sandbox.js";
 import type { StreamLogsRequest } from "./sandbox.js";
 import type { ServerStreamingCall } from "@protobuf-ts/runtime-rpc";
@@ -200,6 +204,104 @@ export interface ISandboxServiceClient {
      * @generated from protobuf rpc: StreamLogs
      */
     streamLogs(input: StreamLogsRequest, options?: RpcOptions): ServerStreamingCall<StreamLogsRequest, LogEntry>;
+    /**
+     * ListSandboxLogs returns one page of a sandbox's stored stdout and stderr
+     * lines, ordered by (timestamp, event_id). Stored logs stay readable while
+     * the sandbox runs and after it ends, until retention_expires_at; unlike
+     * StreamLogs, a terminal sandbox is served. The creating user, or a caller
+     * with the sandbox_admin action in the sandbox's organization, can read
+     * them. A caller who cannot see the sandbox gets the same error as
+     * GetSandbox, whether or not logs exist.
+     *
+     * Collection is best effort: lines can be missing, for example when a
+     * sandbox ends within about a minute of writing them or when output
+     * arrives faster than it can be collected. Lines longer than the
+     * collection line limit are not stored whole. A line that is a JSON
+     * object is stored as normalized JSON: duplicate keys keep their first
+     * value, and whitespace, number formatting, and escapes are normalized.
+     * Bodies are stored as written, without redaction, so do not write
+     * secrets to stdout or stderr. Stored logs are not subject to legal hold.
+     *
+     * Each line is stored for a fixed time after it was written, and reads end
+     * 30 days after the sandbox ends. A sandbox that ran up to 16 days keeps
+     * its full history for those 30 days; a longer sandbox keeps its full
+     * history while it runs, and afterwards its oldest lines expire first.
+     *
+     * Pagination is keyset and weakly consistent: a line that arrives late,
+     * behind the page cursor, appears only in a new first-page request. A
+     * sandbox whose images are still being built returns an empty page.
+     *
+     * Errors:
+     *   - INVALID_ARGUMENT (CWSANDBOX_INVALID_REQUEST): a field is out of
+     *     range, the container names a platform sidecar, or page_token is
+     *     malformed, expired, or does not match the request.
+     *   - FAILED_PRECONDITION (CWSANDBOX_LOGS_NOT_ENABLED): the sandbox has no
+     *     stored logs to serve. Stored logs were not enabled for it when it was
+     *     created, or are not enabled for the organization.
+     *   - FAILED_PRECONDITION (CWSANDBOX_LOGS_DELETED): the sandbox's stored
+     *     logs were deleted.
+     *   - FAILED_PRECONDITION (CWSANDBOX_LOG_RETENTION_EXPIRED): the stored
+     *     logs are past their retention deadline.
+     *   - FAILED_PRECONDITION (CWSANDBOX_LOG_QUERY_TOO_EXPENSIVE): the query
+     *     exceeds a cost limit and fails the same way on retry. Narrow the time
+     *     range, or remove text_contains.
+     *   - RESOURCE_EXHAUSTED (CWSANDBOX_LOG_QUERY_LIMIT_EXCEEDED) with
+     *     RetryInfo: too many stored-log calls are in flight, or the query met
+     *     transient pressure. Retry after the delay.
+     *   - UNAVAILABLE (CWSANDBOX_LOG_BACKEND_UNAVAILABLE) with RetryInfo: the
+     *     stored-log backend is unavailable. Retry after the delay.
+     *   - UNAVAILABLE (CWSANDBOX_FEATURE_FLAG_UNAVAILABLE): whether stored logs
+     *     are enabled could not be determined. Retry later.
+     *   - UNAVAILABLE (CWSANDBOX_BACKEND_UNAVAILABLE) with RetryInfo: the
+     *     sandbox's stored-log state could not be read. Retry after the delay.
+     *   - UNIMPLEMENTED (CWSANDBOX_NOT_IMPLEMENTED): the deployment does not
+     *     serve stored logs.
+     *
+     * @generated from protobuf rpc: ListSandboxLogs
+     */
+    listSandboxLogs(input: ListSandboxLogsRequest, options?: RpcOptions): UnaryCall<ListSandboxLogsRequest, ListSandboxLogsResponse>;
+    /**
+     * DeleteSandboxLogs deletes a sandbox's stored logs: the stored stdout and
+     * stderr history that ListSandboxLogs serves. Only an ended sandbox's logs
+     * can be deleted. The creating user, or a caller with the sandbox_admin
+     * action in the sandbox's organization, can delete them; a caller who
+     * cannot see the sandbox gets the same error as GetSandbox.
+     *
+     * From the moment the call returns, ListSandboxLogs refuses the sandbox
+     * with CWSANDBOX_LOGS_DELETED; a page already being served may still
+     * complete. Under normal load, while the service is healthy, the lines are
+     * removed from log storage within 24 hours of the request; the storage's
+     * object store and backups follow on the managed storage service's own
+     * schedule. The delete covers the stored history this API serves, not
+     * copies in node-local files or in CoreWeave's internal operational
+     * logging. DeleteSandbox stops a sandbox and leaves its stored logs
+     * readable; it does not delete them.
+     *
+     * The call is idempotent: repeating it returns the first call's
+     * deleted_at. It also succeeds for an ended sandbox whose logs were never
+     * stored or have expired.
+     *
+     * Errors:
+     *   - FAILED_PRECONDITION (CWSANDBOX_SANDBOX_NOT_TERMINAL): the sandbox has
+     *     not ended. Stop it, then retry.
+     *   - FAILED_PRECONDITION (CWSANDBOX_LOGS_NOT_ENABLED): stored logs are not
+     *     enabled for the organization.
+     *   - RESOURCE_EXHAUSTED (CWSANDBOX_LOG_QUERY_LIMIT_EXCEEDED) with
+     *     RetryInfo: the organization made more than 10 deletes in the current
+     *     second, or too many stored-log calls are in flight. Retry after the
+     *     delay.
+     *   - UNAVAILABLE (CWSANDBOX_LOG_BACKEND_UNAVAILABLE) with RetryInfo: the
+     *     stored-log backend is unavailable. Retry after the delay.
+     *   - UNAVAILABLE (CWSANDBOX_FEATURE_FLAG_UNAVAILABLE): whether stored logs
+     *     are enabled could not be determined. Retry later.
+     *   - UNAVAILABLE (CWSANDBOX_BACKEND_UNAVAILABLE) with RetryInfo: the
+     *     sandbox's stored-log state could not be read. Retry after the delay.
+     *   - UNIMPLEMENTED (CWSANDBOX_NOT_IMPLEMENTED): the deployment does not
+     *     serve stored logs.
+     *
+     * @generated from protobuf rpc: DeleteSandboxLogs
+     */
+    deleteSandboxLogs(input: DeleteSandboxLogsRequest, options?: RpcOptions): UnaryCall<DeleteSandboxLogsRequest, DeleteSandboxLogsResponse>;
     /**
      * WriteFile writes (creates or overwrites) a file in a container's filesystem.
      *
@@ -440,12 +542,116 @@ export class SandboxServiceClient implements ISandboxServiceClient, ServiceInfo 
         return stackIntercept<StreamLogsRequest, LogEntry>("serverStreaming", this._transport, method, opt, input);
     }
     /**
+     * ListSandboxLogs returns one page of a sandbox's stored stdout and stderr
+     * lines, ordered by (timestamp, event_id). Stored logs stay readable while
+     * the sandbox runs and after it ends, until retention_expires_at; unlike
+     * StreamLogs, a terminal sandbox is served. The creating user, or a caller
+     * with the sandbox_admin action in the sandbox's organization, can read
+     * them. A caller who cannot see the sandbox gets the same error as
+     * GetSandbox, whether or not logs exist.
+     *
+     * Collection is best effort: lines can be missing, for example when a
+     * sandbox ends within about a minute of writing them or when output
+     * arrives faster than it can be collected. Lines longer than the
+     * collection line limit are not stored whole. A line that is a JSON
+     * object is stored as normalized JSON: duplicate keys keep their first
+     * value, and whitespace, number formatting, and escapes are normalized.
+     * Bodies are stored as written, without redaction, so do not write
+     * secrets to stdout or stderr. Stored logs are not subject to legal hold.
+     *
+     * Each line is stored for a fixed time after it was written, and reads end
+     * 30 days after the sandbox ends. A sandbox that ran up to 16 days keeps
+     * its full history for those 30 days; a longer sandbox keeps its full
+     * history while it runs, and afterwards its oldest lines expire first.
+     *
+     * Pagination is keyset and weakly consistent: a line that arrives late,
+     * behind the page cursor, appears only in a new first-page request. A
+     * sandbox whose images are still being built returns an empty page.
+     *
+     * Errors:
+     *   - INVALID_ARGUMENT (CWSANDBOX_INVALID_REQUEST): a field is out of
+     *     range, the container names a platform sidecar, or page_token is
+     *     malformed, expired, or does not match the request.
+     *   - FAILED_PRECONDITION (CWSANDBOX_LOGS_NOT_ENABLED): the sandbox has no
+     *     stored logs to serve. Stored logs were not enabled for it when it was
+     *     created, or are not enabled for the organization.
+     *   - FAILED_PRECONDITION (CWSANDBOX_LOGS_DELETED): the sandbox's stored
+     *     logs were deleted.
+     *   - FAILED_PRECONDITION (CWSANDBOX_LOG_RETENTION_EXPIRED): the stored
+     *     logs are past their retention deadline.
+     *   - FAILED_PRECONDITION (CWSANDBOX_LOG_QUERY_TOO_EXPENSIVE): the query
+     *     exceeds a cost limit and fails the same way on retry. Narrow the time
+     *     range, or remove text_contains.
+     *   - RESOURCE_EXHAUSTED (CWSANDBOX_LOG_QUERY_LIMIT_EXCEEDED) with
+     *     RetryInfo: too many stored-log calls are in flight, or the query met
+     *     transient pressure. Retry after the delay.
+     *   - UNAVAILABLE (CWSANDBOX_LOG_BACKEND_UNAVAILABLE) with RetryInfo: the
+     *     stored-log backend is unavailable. Retry after the delay.
+     *   - UNAVAILABLE (CWSANDBOX_FEATURE_FLAG_UNAVAILABLE): whether stored logs
+     *     are enabled could not be determined. Retry later.
+     *   - UNAVAILABLE (CWSANDBOX_BACKEND_UNAVAILABLE) with RetryInfo: the
+     *     sandbox's stored-log state could not be read. Retry after the delay.
+     *   - UNIMPLEMENTED (CWSANDBOX_NOT_IMPLEMENTED): the deployment does not
+     *     serve stored logs.
+     *
+     * @generated from protobuf rpc: ListSandboxLogs
+     */
+    listSandboxLogs(input: ListSandboxLogsRequest, options?: RpcOptions): UnaryCall<ListSandboxLogsRequest, ListSandboxLogsResponse> {
+        const method = this.methods[12], opt = this._transport.mergeOptions(options);
+        return stackIntercept<ListSandboxLogsRequest, ListSandboxLogsResponse>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * DeleteSandboxLogs deletes a sandbox's stored logs: the stored stdout and
+     * stderr history that ListSandboxLogs serves. Only an ended sandbox's logs
+     * can be deleted. The creating user, or a caller with the sandbox_admin
+     * action in the sandbox's organization, can delete them; a caller who
+     * cannot see the sandbox gets the same error as GetSandbox.
+     *
+     * From the moment the call returns, ListSandboxLogs refuses the sandbox
+     * with CWSANDBOX_LOGS_DELETED; a page already being served may still
+     * complete. Under normal load, while the service is healthy, the lines are
+     * removed from log storage within 24 hours of the request; the storage's
+     * object store and backups follow on the managed storage service's own
+     * schedule. The delete covers the stored history this API serves, not
+     * copies in node-local files or in CoreWeave's internal operational
+     * logging. DeleteSandbox stops a sandbox and leaves its stored logs
+     * readable; it does not delete them.
+     *
+     * The call is idempotent: repeating it returns the first call's
+     * deleted_at. It also succeeds for an ended sandbox whose logs were never
+     * stored or have expired.
+     *
+     * Errors:
+     *   - FAILED_PRECONDITION (CWSANDBOX_SANDBOX_NOT_TERMINAL): the sandbox has
+     *     not ended. Stop it, then retry.
+     *   - FAILED_PRECONDITION (CWSANDBOX_LOGS_NOT_ENABLED): stored logs are not
+     *     enabled for the organization.
+     *   - RESOURCE_EXHAUSTED (CWSANDBOX_LOG_QUERY_LIMIT_EXCEEDED) with
+     *     RetryInfo: the organization made more than 10 deletes in the current
+     *     second, or too many stored-log calls are in flight. Retry after the
+     *     delay.
+     *   - UNAVAILABLE (CWSANDBOX_LOG_BACKEND_UNAVAILABLE) with RetryInfo: the
+     *     stored-log backend is unavailable. Retry after the delay.
+     *   - UNAVAILABLE (CWSANDBOX_FEATURE_FLAG_UNAVAILABLE): whether stored logs
+     *     are enabled could not be determined. Retry later.
+     *   - UNAVAILABLE (CWSANDBOX_BACKEND_UNAVAILABLE) with RetryInfo: the
+     *     sandbox's stored-log state could not be read. Retry after the delay.
+     *   - UNIMPLEMENTED (CWSANDBOX_NOT_IMPLEMENTED): the deployment does not
+     *     serve stored logs.
+     *
+     * @generated from protobuf rpc: DeleteSandboxLogs
+     */
+    deleteSandboxLogs(input: DeleteSandboxLogsRequest, options?: RpcOptions): UnaryCall<DeleteSandboxLogsRequest, DeleteSandboxLogsResponse> {
+        const method = this.methods[13], opt = this._transport.mergeOptions(options);
+        return stackIntercept<DeleteSandboxLogsRequest, DeleteSandboxLogsResponse>("unary", this._transport, method, opt, input);
+    }
+    /**
      * WriteFile writes (creates or overwrites) a file in a container's filesystem.
      *
      * @generated from protobuf rpc: WriteFile
      */
     writeFile(input: WriteFileRequest, options?: RpcOptions): UnaryCall<WriteFileRequest, WriteFileResponse> {
-        const method = this.methods[12], opt = this._transport.mergeOptions(options);
+        const method = this.methods[14], opt = this._transport.mergeOptions(options);
         return stackIntercept<WriteFileRequest, WriteFileResponse>("unary", this._transport, method, opt, input);
     }
     /**
@@ -454,7 +660,7 @@ export class SandboxServiceClient implements ISandboxServiceClient, ServiceInfo 
      * @generated from protobuf rpc: ReadFile
      */
     readFile(input: ReadFileRequest, options?: RpcOptions): UnaryCall<ReadFileRequest, ReadFileResponse> {
-        const method = this.methods[13], opt = this._transport.mergeOptions(options);
+        const method = this.methods[15], opt = this._transport.mergeOptions(options);
         return stackIntercept<ReadFileRequest, ReadFileResponse>("unary", this._transport, method, opt, input);
     }
     /**
@@ -464,7 +670,7 @@ export class SandboxServiceClient implements ISandboxServiceClient, ServiceInfo 
      * @generated from protobuf rpc: CreateFileSystemSnapshot
      */
     createFileSystemSnapshot(input: CreateFileSystemSnapshotRequest, options?: RpcOptions): UnaryCall<CreateFileSystemSnapshotRequest, FileSystemSnapshot> {
-        const method = this.methods[14], opt = this._transport.mergeOptions(options);
+        const method = this.methods[16], opt = this._transport.mergeOptions(options);
         return stackIntercept<CreateFileSystemSnapshotRequest, FileSystemSnapshot>("unary", this._transport, method, opt, input);
     }
     /**
@@ -473,7 +679,7 @@ export class SandboxServiceClient implements ISandboxServiceClient, ServiceInfo 
      * @generated from protobuf rpc: GetFileSystemSnapshot
      */
     getFileSystemSnapshot(input: GetFileSystemSnapshotRequest, options?: RpcOptions): UnaryCall<GetFileSystemSnapshotRequest, FileSystemSnapshot> {
-        const method = this.methods[15], opt = this._transport.mergeOptions(options);
+        const method = this.methods[17], opt = this._transport.mergeOptions(options);
         return stackIntercept<GetFileSystemSnapshotRequest, FileSystemSnapshot>("unary", this._transport, method, opt, input);
     }
     /**
@@ -482,7 +688,7 @@ export class SandboxServiceClient implements ISandboxServiceClient, ServiceInfo 
      * @generated from protobuf rpc: ListFileSystemSnapshots
      */
     listFileSystemSnapshots(input: ListFileSystemSnapshotsRequest, options?: RpcOptions): UnaryCall<ListFileSystemSnapshotsRequest, ListFileSystemSnapshotsResponse> {
-        const method = this.methods[16], opt = this._transport.mergeOptions(options);
+        const method = this.methods[18], opt = this._transport.mergeOptions(options);
         return stackIntercept<ListFileSystemSnapshotsRequest, ListFileSystemSnapshotsResponse>("unary", this._transport, method, opt, input);
     }
     /**
@@ -492,7 +698,7 @@ export class SandboxServiceClient implements ISandboxServiceClient, ServiceInfo 
      * @generated from protobuf rpc: DeleteFileSystemSnapshot
      */
     deleteFileSystemSnapshot(input: DeleteFileSystemSnapshotRequest, options?: RpcOptions): UnaryCall<DeleteFileSystemSnapshotRequest, FileSystemSnapshot> {
-        const method = this.methods[17], opt = this._transport.mergeOptions(options);
+        const method = this.methods[19], opt = this._transport.mergeOptions(options);
         return stackIntercept<DeleteFileSystemSnapshotRequest, FileSystemSnapshot>("unary", this._transport, method, opt, input);
     }
 }

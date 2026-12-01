@@ -40,6 +40,22 @@ describe("streaming request helpers", () => {
     });
   });
 
+  it("asks for no stdin unless stdin is requested", () => {
+    const init = (stdin?: boolean) => {
+      const request = toStreamingInitRequest({
+        command: ["cat"],
+        sandboxId: "sandbox-123",
+        ...(stdin !== undefined ? { stdin } : {}),
+      });
+      return request.message.oneofKind === "init" ? request.message.init : undefined;
+    };
+
+    expect(init()?.stdin).toBe(false);
+    expect(init(false)?.stdin).toBe(false);
+    expect(init(true)).toBeDefined();
+    expect(init(true)?.stdin).toBeUndefined();
+  });
+
   it("maps TTY init and resize requests", () => {
     expect(
       toStreamingShellInitRequest({

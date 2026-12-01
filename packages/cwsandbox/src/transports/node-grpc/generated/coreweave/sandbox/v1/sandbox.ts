@@ -261,6 +261,22 @@ export interface SandboxSpec {
      * @generated from protobuf field: coreweave.sandbox.v1.RuntimeClass runtime_class_selection = 17
      */
     runtimeClassSelection: RuntimeClass;
+    /**
+     * When true, the sandbox's services are given no dedicated virtual address.
+     * ServiceStatus.url then reports the sandbox's own network address, which
+     * is reachable only from inside the sandbox's cluster and can change while
+     * the sandbox is RUNNING if the platform restarts its workload. Clients
+     * re-read the URL instead of caching it. Reachability rules are unchanged:
+     * Service.visibility and NetworkOptions still decide who may connect, and
+     * product endpoints keep their URLs. Not valid with a VISIBILITY_PUBLIC
+     * service that has no endpoint (INVALID_ARGUMENT). Has no effect when no
+     * service is reachable.
+     * Only runners that support it are eligible; when none does, the create
+     * fails with FAILED_PRECONDITION (reason CWSANDBOX_NO_SUITABLE_RUNNER).
+     *
+     * @generated from protobuf field: bool headless_services = 18
+     */
+    headlessServices: boolean;
 }
 /**
  * SecurityContext sets in-guest privilege for a container. These settings are
@@ -589,7 +605,8 @@ export interface PartialContainer {
  * zero / empty / nil keeps the template value. Exception: runtime_class and
  * runtime_class_selection form one runtime selection. Setting either
  * replaces both; a present runtime_class_selection of UNSPECIFIED clears the
- * template's runtime selection.
+ * template's runtime selection. Exception: headless_services replaces when
+ * present, so a present false clears the template's true.
  *
  * @generated from protobuf message coreweave.sandbox.v1.PartialSandboxSpec
  */
@@ -667,6 +684,13 @@ export interface PartialSandboxSpec {
      * @generated from protobuf field: optional coreweave.sandbox.v1.RuntimeClass runtime_class_selection = 17
      */
     runtimeClassSelection?: RuntimeClass;
+    /**
+     * Same meaning and field number as SandboxSpec.headless_services.
+     * Presence is significant; see the headless_services exception above.
+     *
+     * @generated from protobuf field: optional bool headless_services = 18
+     */
+    headlessServices?: boolean;
 }
 /**
  * SandboxStatus is the observed state of a sandbox.
@@ -1003,6 +1027,8 @@ export interface ServiceStatus {
      * Generic L4 connection target for this service (tcp/udp/sctp). Empty for
      * VISIBILITY_UNSPECIFIED, before the observed address is ready, and whenever
      * the sandbox is not RUNNING. This is separate from product endpoint status.
+     * With SandboxSpec.headless_services the address can change while the
+     * sandbox is RUNNING.
      *
      * @generated from protobuf field: string url = 6
      */
@@ -2291,6 +2317,15 @@ export interface ExecStreamInit {
      * @generated from protobuf field: string container = 7
      */
     container: string;
+    /**
+     * Whether the client feeds the process's stdin. Unset or true: stdin frames
+     * feed the process and ExecStreamClose closes its stdin. false: the
+     * process's stdin is at EOF from the start, and stdin and close frames are
+     * ignored. false with tty is INVALID_ARGUMENT (CWSANDBOX_INVALID_REQUEST).
+     *
+     * @generated from protobuf field: optional bool stdin = 8
+     */
+    stdin?: boolean;
 }
 /**
  * @generated from protobuf message coreweave.sandbox.v1.ExecStreamResize
@@ -2520,6 +2555,151 @@ export interface LogStreamError {
      * @generated from protobuf field: string code = 2
      */
     code: string;
+}
+/**
+ * @generated from protobuf message coreweave.sandbox.v1.ListSandboxLogsRequest
+ */
+export interface ListSandboxLogsRequest {
+    /**
+     * @generated from protobuf field: string sandbox_id = 1
+     */
+    sandboxId: string;
+    /**
+     * Inclusive start of the time range. Defaults to one hour before the
+     * effective end. The range covers at most 24 hours, and is narrowed to the
+     * sandbox's lifetime; a range outside it returns an empty page.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp start_time = 2
+     */
+    startTime?: Timestamp;
+    /**
+     * Exclusive end of the time range. Defaults to the end of the sandbox's
+     * lifetime, or to the request time while it runs.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp end_time = 3
+     */
+    endTime?: Timestamp;
+    /**
+     * Container name. Empty selects every workload container. Platform sidecar
+     * names are INVALID_ARGUMENT (CWSANDBOX_INVALID_REQUEST).
+     *
+     * @generated from protobuf field: string container = 4
+     */
+    container: string;
+    /**
+     * Output stream. Unspecified selects both.
+     *
+     * @generated from protobuf field: coreweave.sandbox.v1.SandboxLogStream stream = 5
+     */
+    stream: SandboxLogStream;
+    /**
+     * Return only lines whose body contains this literal byte sequence (case
+     * sensitive, no wildcards). 3 to 256 bytes. Requires explicit start_time
+     * and end_time at most one hour apart.
+     *
+     * @generated from protobuf field: string text_contains = 6
+     */
+    textContains: string;
+    /**
+     * Maximum entries per page. 0 means 100; values above 1000 are treated as
+     * 1000; negative values are INVALID_ARGUMENT. A page may hold fewer
+     * entries, so continue while next_page_token is set.
+     *
+     * @generated from protobuf field: int32 page_size = 7
+     */
+    pageSize: number;
+    /**
+     * next_page_token from the previous page. The other fields must match the
+     * request that returned it. A token expires 60 minutes after it is issued.
+     *
+     * @generated from protobuf field: string page_token = 8
+     */
+    pageToken: string;
+    /**
+     * Page order. Unspecified is ascending.
+     *
+     * @generated from protobuf field: coreweave.sandbox.v1.ListSandboxLogsOrder order = 9
+     */
+    order: ListSandboxLogsOrder;
+}
+/**
+ * StoredSandboxLogEntry is one stored log line.
+ *
+ * @generated from protobuf message coreweave.sandbox.v1.StoredSandboxLogEntry
+ */
+export interface StoredSandboxLogEntry {
+    /**
+     * Stable identity of the line. A line collected more than once is
+     * returned once.
+     *
+     * @generated from protobuf field: string event_id = 1
+     */
+    eventId: string;
+    /**
+     * The stored body.
+     *
+     * @generated from protobuf field: bytes data = 2
+     */
+    data: Uint8Array;
+    /**
+     * When the container wrote the line.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp timestamp = 3
+     */
+    timestamp?: Timestamp;
+    /**
+     * The container that wrote the line.
+     *
+     * @generated from protobuf field: string container = 4
+     */
+    container: string;
+    /**
+     * @generated from protobuf field: coreweave.sandbox.v1.SandboxLogStream stream = 5
+     */
+    stream: SandboxLogStream;
+}
+/**
+ * @generated from protobuf message coreweave.sandbox.v1.ListSandboxLogsResponse
+ */
+export interface ListSandboxLogsResponse {
+    /**
+     * @generated from protobuf field: repeated coreweave.sandbox.v1.StoredSandboxLogEntry entries = 1
+     */
+    entries: StoredSandboxLogEntry[];
+    /**
+     * Token for the next page; empty on the last page.
+     *
+     * @generated from protobuf field: string next_page_token = 2
+     */
+    nextPageToken: string;
+    /**
+     * When the stored logs stop being readable. Absent while the sandbox has
+     * not ended.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp retention_expires_at = 3
+     */
+    retentionExpiresAt?: Timestamp;
+}
+/**
+ * @generated from protobuf message coreweave.sandbox.v1.DeleteSandboxLogsRequest
+ */
+export interface DeleteSandboxLogsRequest {
+    /**
+     * @generated from protobuf field: string sandbox_id = 1
+     */
+    sandboxId: string;
+}
+/**
+ * @generated from protobuf message coreweave.sandbox.v1.DeleteSandboxLogsResponse
+ */
+export interface DeleteSandboxLogsResponse {
+    /**
+     * When the deletion was recorded. A repeated call returns the first call's
+     * value.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp deleted_at = 1
+     */
+    deletedAt?: Timestamp;
 }
 // ----------------------------------------------------------------------------
 // File I/O (unary)
@@ -3188,6 +3368,52 @@ export enum SortDirection {
      */
     ASCENDING = 2
 }
+// ----------------------------------------------------------------------------
+// Stored logs
+// ----------------------------------------------------------------------------
+
+/**
+ * SandboxLogStream is a container output stream.
+ *
+ * @generated from protobuf enum coreweave.sandbox.v1.SandboxLogStream
+ */
+export enum SandboxLogStream {
+    /**
+     * In a request, both streams.
+     *
+     * @generated from protobuf enum value: SANDBOX_LOG_STREAM_UNSPECIFIED = 0;
+     */
+    UNSPECIFIED = 0,
+    /**
+     * @generated from protobuf enum value: SANDBOX_LOG_STREAM_STDOUT = 1;
+     */
+    STDOUT = 1,
+    /**
+     * @generated from protobuf enum value: SANDBOX_LOG_STREAM_STDERR = 2;
+     */
+    STDERR = 2
+}
+/**
+ * ListSandboxLogsOrder is the page order over (timestamp, event_id).
+ *
+ * @generated from protobuf enum coreweave.sandbox.v1.ListSandboxLogsOrder
+ */
+export enum ListSandboxLogsOrder {
+    /**
+     * Ascending.
+     *
+     * @generated from protobuf enum value: LIST_SANDBOX_LOGS_ORDER_UNSPECIFIED = 0;
+     */
+    UNSPECIFIED = 0,
+    /**
+     * @generated from protobuf enum value: LIST_SANDBOX_LOGS_ORDER_ASC = 1;
+     */
+    ASC = 1,
+    /**
+     * @generated from protobuf enum value: LIST_SANDBOX_LOGS_ORDER_DESC = 2;
+     */
+    DESC = 2
+}
 /**
  * @generated from protobuf enum coreweave.sandbox.v1.SnapshotState
  */
@@ -3421,7 +3647,8 @@ class SandboxSpec$Type extends MessageType<SandboxSpec> {
             { no: 14, name: "mode", kind: "enum", T: () => ["coreweave.sandbox.v1.SandboxMode", SandboxMode, "SANDBOX_MODE_"], options: { "google.api.field_behavior": ["OPTIONAL"] } },
             { no: 15, name: "runtime_class", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
             { no: 16, name: "network_config_id", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
-            { no: 17, name: "runtime_class_selection", kind: "enum", T: () => ["coreweave.sandbox.v1.RuntimeClass", RuntimeClass, "RUNTIME_CLASS_"], options: { "google.api.field_behavior": ["OPTIONAL"] } }
+            { no: 17, name: "runtime_class_selection", kind: "enum", T: () => ["coreweave.sandbox.v1.RuntimeClass", RuntimeClass, "RUNTIME_CLASS_"], options: { "google.api.field_behavior": ["OPTIONAL"] } },
+            { no: 18, name: "headless_services", kind: "scalar", T: 8 /*ScalarType.BOOL*/, options: { "google.api.field_behavior": ["OPTIONAL"] } }
         ]);
     }
     create(value?: PartialMessage<SandboxSpec>): SandboxSpec {
@@ -3439,6 +3666,7 @@ class SandboxSpec$Type extends MessageType<SandboxSpec> {
         message.runtimeClass = "";
         message.networkConfigId = "";
         message.runtimeClassSelection = 0;
+        message.headlessServices = false;
         if (value !== undefined)
             reflectionMergePartial<SandboxSpec>(this, message, value);
         return message;
@@ -3492,6 +3720,9 @@ class SandboxSpec$Type extends MessageType<SandboxSpec> {
                     break;
                 case /* coreweave.sandbox.v1.RuntimeClass runtime_class_selection */ 17:
                     message.runtimeClassSelection = reader.int32();
+                    break;
+                case /* bool headless_services */ 18:
+                    message.headlessServices = reader.bool();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -3566,6 +3797,9 @@ class SandboxSpec$Type extends MessageType<SandboxSpec> {
         /* coreweave.sandbox.v1.RuntimeClass runtime_class_selection = 17; */
         if (message.runtimeClassSelection !== 0)
             writer.tag(17, WireType.Varint).int32(message.runtimeClassSelection);
+        /* bool headless_services = 18; */
+        if (message.headlessServices !== false)
+            writer.tag(18, WireType.Varint).bool(message.headlessServices);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -4109,7 +4343,8 @@ class PartialSandboxSpec$Type extends MessageType<PartialSandboxSpec> {
             { no: 14, name: "mode", kind: "enum", T: () => ["coreweave.sandbox.v1.SandboxMode", SandboxMode, "SANDBOX_MODE_"], options: { "google.api.field_behavior": ["OPTIONAL"] } },
             { no: 15, name: "runtime_class", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
             { no: 16, name: "network_config_id", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
-            { no: 17, name: "runtime_class_selection", kind: "enum", opt: true, T: () => ["coreweave.sandbox.v1.RuntimeClass", RuntimeClass, "RUNTIME_CLASS_"], options: { "google.api.field_behavior": ["OPTIONAL"] } }
+            { no: 17, name: "runtime_class_selection", kind: "enum", opt: true, T: () => ["coreweave.sandbox.v1.RuntimeClass", RuntimeClass, "RUNTIME_CLASS_"], options: { "google.api.field_behavior": ["OPTIONAL"] } },
+            { no: 18, name: "headless_services", kind: "scalar", opt: true, T: 8 /*ScalarType.BOOL*/, options: { "google.api.field_behavior": ["OPTIONAL"] } }
         ]);
     }
     create(value?: PartialMessage<PartialSandboxSpec>): PartialSandboxSpec {
@@ -4179,6 +4414,9 @@ class PartialSandboxSpec$Type extends MessageType<PartialSandboxSpec> {
                     break;
                 case /* optional coreweave.sandbox.v1.RuntimeClass runtime_class_selection */ 17:
                     message.runtimeClassSelection = reader.int32();
+                    break;
+                case /* optional bool headless_services */ 18:
+                    message.headlessServices = reader.bool();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -4253,6 +4491,9 @@ class PartialSandboxSpec$Type extends MessageType<PartialSandboxSpec> {
         /* optional coreweave.sandbox.v1.RuntimeClass runtime_class_selection = 17; */
         if (message.runtimeClassSelection !== undefined)
             writer.tag(17, WireType.Varint).int32(message.runtimeClassSelection);
+        /* optional bool headless_services = 18; */
+        if (message.headlessServices !== undefined)
+            writer.tag(18, WireType.Varint).bool(message.headlessServices);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -7465,7 +7706,8 @@ class ExecStreamInit$Type extends MessageType<ExecStreamInit> {
             { no: 4, name: "tty_width", kind: "scalar", T: 13 /*ScalarType.UINT32*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
             { no: 5, name: "tty_height", kind: "scalar", T: 13 /*ScalarType.UINT32*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
             { no: 6, name: "env", kind: "map", K: 9 /*ScalarType.STRING*/, V: { kind: "scalar", T: 9 /*ScalarType.STRING*/ }, options: { "google.api.field_behavior": ["OPTIONAL"] } },
-            { no: 7, name: "container", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } }
+            { no: 7, name: "container", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
+            { no: 8, name: "stdin", kind: "scalar", opt: true, T: 8 /*ScalarType.BOOL*/, options: { "google.api.field_behavior": ["OPTIONAL"] } }
         ]);
     }
     create(value?: PartialMessage<ExecStreamInit>): ExecStreamInit {
@@ -7506,6 +7748,9 @@ class ExecStreamInit$Type extends MessageType<ExecStreamInit> {
                     break;
                 case /* string container */ 7:
                     message.container = reader.string();
+                    break;
+                case /* optional bool stdin */ 8:
+                    message.stdin = reader.bool();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -7556,6 +7801,9 @@ class ExecStreamInit$Type extends MessageType<ExecStreamInit> {
         /* string container = 7; */
         if (message.container !== "")
             writer.tag(7, WireType.LengthDelimited).string(message.container);
+        /* optional bool stdin = 8; */
+        if (message.stdin !== undefined)
+            writer.tag(8, WireType.Varint).bool(message.stdin);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -8145,6 +8393,348 @@ class LogStreamError$Type extends MessageType<LogStreamError> {
  * @generated MessageType for protobuf message coreweave.sandbox.v1.LogStreamError
  */
 export const LogStreamError = new LogStreamError$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class ListSandboxLogsRequest$Type extends MessageType<ListSandboxLogsRequest> {
+    constructor() {
+        super("coreweave.sandbox.v1.ListSandboxLogsRequest", [
+            { no: 1, name: "sandbox_id", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["REQUIRED"] } },
+            { no: 2, name: "start_time", kind: "message", T: () => Timestamp, options: { "google.api.field_behavior": ["OPTIONAL"] } },
+            { no: 3, name: "end_time", kind: "message", T: () => Timestamp, options: { "google.api.field_behavior": ["OPTIONAL"] } },
+            { no: 4, name: "container", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
+            { no: 5, name: "stream", kind: "enum", T: () => ["coreweave.sandbox.v1.SandboxLogStream", SandboxLogStream, "SANDBOX_LOG_STREAM_"], options: { "google.api.field_behavior": ["OPTIONAL"] } },
+            { no: 6, name: "text_contains", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
+            { no: 7, name: "page_size", kind: "scalar", T: 5 /*ScalarType.INT32*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
+            { no: 8, name: "page_token", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
+            { no: 9, name: "order", kind: "enum", T: () => ["coreweave.sandbox.v1.ListSandboxLogsOrder", ListSandboxLogsOrder, "LIST_SANDBOX_LOGS_ORDER_"], options: { "google.api.field_behavior": ["OPTIONAL"] } }
+        ]);
+    }
+    create(value?: PartialMessage<ListSandboxLogsRequest>): ListSandboxLogsRequest {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.sandboxId = "";
+        message.container = "";
+        message.stream = 0;
+        message.textContains = "";
+        message.pageSize = 0;
+        message.pageToken = "";
+        message.order = 0;
+        if (value !== undefined)
+            reflectionMergePartial<ListSandboxLogsRequest>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ListSandboxLogsRequest): ListSandboxLogsRequest {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string sandbox_id */ 1:
+                    message.sandboxId = reader.string();
+                    break;
+                case /* google.protobuf.Timestamp start_time */ 2:
+                    message.startTime = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.startTime);
+                    break;
+                case /* google.protobuf.Timestamp end_time */ 3:
+                    message.endTime = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.endTime);
+                    break;
+                case /* string container */ 4:
+                    message.container = reader.string();
+                    break;
+                case /* coreweave.sandbox.v1.SandboxLogStream stream */ 5:
+                    message.stream = reader.int32();
+                    break;
+                case /* string text_contains */ 6:
+                    message.textContains = reader.string();
+                    break;
+                case /* int32 page_size */ 7:
+                    message.pageSize = reader.int32();
+                    break;
+                case /* string page_token */ 8:
+                    message.pageToken = reader.string();
+                    break;
+                case /* coreweave.sandbox.v1.ListSandboxLogsOrder order */ 9:
+                    message.order = reader.int32();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: ListSandboxLogsRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string sandbox_id = 1; */
+        if (message.sandboxId !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.sandboxId);
+        /* google.protobuf.Timestamp start_time = 2; */
+        if (message.startTime)
+            Timestamp.internalBinaryWrite(message.startTime, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp end_time = 3; */
+        if (message.endTime)
+            Timestamp.internalBinaryWrite(message.endTime, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* string container = 4; */
+        if (message.container !== "")
+            writer.tag(4, WireType.LengthDelimited).string(message.container);
+        /* coreweave.sandbox.v1.SandboxLogStream stream = 5; */
+        if (message.stream !== 0)
+            writer.tag(5, WireType.Varint).int32(message.stream);
+        /* string text_contains = 6; */
+        if (message.textContains !== "")
+            writer.tag(6, WireType.LengthDelimited).string(message.textContains);
+        /* int32 page_size = 7; */
+        if (message.pageSize !== 0)
+            writer.tag(7, WireType.Varint).int32(message.pageSize);
+        /* string page_token = 8; */
+        if (message.pageToken !== "")
+            writer.tag(8, WireType.LengthDelimited).string(message.pageToken);
+        /* coreweave.sandbox.v1.ListSandboxLogsOrder order = 9; */
+        if (message.order !== 0)
+            writer.tag(9, WireType.Varint).int32(message.order);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message coreweave.sandbox.v1.ListSandboxLogsRequest
+ */
+export const ListSandboxLogsRequest = new ListSandboxLogsRequest$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class StoredSandboxLogEntry$Type extends MessageType<StoredSandboxLogEntry> {
+    constructor() {
+        super("coreweave.sandbox.v1.StoredSandboxLogEntry", [
+            { no: 1, name: "event_id", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OUTPUT_ONLY"] } },
+            { no: 2, name: "data", kind: "scalar", T: 12 /*ScalarType.BYTES*/, options: { "google.api.field_behavior": ["OUTPUT_ONLY"] } },
+            { no: 3, name: "timestamp", kind: "message", T: () => Timestamp, options: { "google.api.field_behavior": ["OUTPUT_ONLY"] } },
+            { no: 4, name: "container", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OUTPUT_ONLY"] } },
+            { no: 5, name: "stream", kind: "enum", T: () => ["coreweave.sandbox.v1.SandboxLogStream", SandboxLogStream, "SANDBOX_LOG_STREAM_"], options: { "google.api.field_behavior": ["OUTPUT_ONLY"] } }
+        ]);
+    }
+    create(value?: PartialMessage<StoredSandboxLogEntry>): StoredSandboxLogEntry {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.eventId = "";
+        message.data = new Uint8Array(0);
+        message.container = "";
+        message.stream = 0;
+        if (value !== undefined)
+            reflectionMergePartial<StoredSandboxLogEntry>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: StoredSandboxLogEntry): StoredSandboxLogEntry {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string event_id */ 1:
+                    message.eventId = reader.string();
+                    break;
+                case /* bytes data */ 2:
+                    message.data = reader.bytes();
+                    break;
+                case /* google.protobuf.Timestamp timestamp */ 3:
+                    message.timestamp = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.timestamp);
+                    break;
+                case /* string container */ 4:
+                    message.container = reader.string();
+                    break;
+                case /* coreweave.sandbox.v1.SandboxLogStream stream */ 5:
+                    message.stream = reader.int32();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: StoredSandboxLogEntry, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string event_id = 1; */
+        if (message.eventId !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.eventId);
+        /* bytes data = 2; */
+        if (message.data.length)
+            writer.tag(2, WireType.LengthDelimited).bytes(message.data);
+        /* google.protobuf.Timestamp timestamp = 3; */
+        if (message.timestamp)
+            Timestamp.internalBinaryWrite(message.timestamp, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* string container = 4; */
+        if (message.container !== "")
+            writer.tag(4, WireType.LengthDelimited).string(message.container);
+        /* coreweave.sandbox.v1.SandboxLogStream stream = 5; */
+        if (message.stream !== 0)
+            writer.tag(5, WireType.Varint).int32(message.stream);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message coreweave.sandbox.v1.StoredSandboxLogEntry
+ */
+export const StoredSandboxLogEntry = new StoredSandboxLogEntry$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class ListSandboxLogsResponse$Type extends MessageType<ListSandboxLogsResponse> {
+    constructor() {
+        super("coreweave.sandbox.v1.ListSandboxLogsResponse", [
+            { no: 1, name: "entries", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => StoredSandboxLogEntry, options: { "google.api.field_behavior": ["OUTPUT_ONLY"] } },
+            { no: 2, name: "next_page_token", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OUTPUT_ONLY"] } },
+            { no: 3, name: "retention_expires_at", kind: "message", T: () => Timestamp, options: { "google.api.field_behavior": ["OUTPUT_ONLY"] } }
+        ]);
+    }
+    create(value?: PartialMessage<ListSandboxLogsResponse>): ListSandboxLogsResponse {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.entries = [];
+        message.nextPageToken = "";
+        if (value !== undefined)
+            reflectionMergePartial<ListSandboxLogsResponse>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ListSandboxLogsResponse): ListSandboxLogsResponse {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* repeated coreweave.sandbox.v1.StoredSandboxLogEntry entries */ 1:
+                    message.entries.push(StoredSandboxLogEntry.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* string next_page_token */ 2:
+                    message.nextPageToken = reader.string();
+                    break;
+                case /* google.protobuf.Timestamp retention_expires_at */ 3:
+                    message.retentionExpiresAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.retentionExpiresAt);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: ListSandboxLogsResponse, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* repeated coreweave.sandbox.v1.StoredSandboxLogEntry entries = 1; */
+        for (let i = 0; i < message.entries.length; i++)
+            StoredSandboxLogEntry.internalBinaryWrite(message.entries[i], writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* string next_page_token = 2; */
+        if (message.nextPageToken !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.nextPageToken);
+        /* google.protobuf.Timestamp retention_expires_at = 3; */
+        if (message.retentionExpiresAt)
+            Timestamp.internalBinaryWrite(message.retentionExpiresAt, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message coreweave.sandbox.v1.ListSandboxLogsResponse
+ */
+export const ListSandboxLogsResponse = new ListSandboxLogsResponse$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class DeleteSandboxLogsRequest$Type extends MessageType<DeleteSandboxLogsRequest> {
+    constructor() {
+        super("coreweave.sandbox.v1.DeleteSandboxLogsRequest", [
+            { no: 1, name: "sandbox_id", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["REQUIRED"] } }
+        ]);
+    }
+    create(value?: PartialMessage<DeleteSandboxLogsRequest>): DeleteSandboxLogsRequest {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.sandboxId = "";
+        if (value !== undefined)
+            reflectionMergePartial<DeleteSandboxLogsRequest>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DeleteSandboxLogsRequest): DeleteSandboxLogsRequest {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string sandbox_id */ 1:
+                    message.sandboxId = reader.string();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: DeleteSandboxLogsRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string sandbox_id = 1; */
+        if (message.sandboxId !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.sandboxId);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message coreweave.sandbox.v1.DeleteSandboxLogsRequest
+ */
+export const DeleteSandboxLogsRequest = new DeleteSandboxLogsRequest$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class DeleteSandboxLogsResponse$Type extends MessageType<DeleteSandboxLogsResponse> {
+    constructor() {
+        super("coreweave.sandbox.v1.DeleteSandboxLogsResponse", [
+            { no: 1, name: "deleted_at", kind: "message", T: () => Timestamp, options: { "google.api.field_behavior": ["OUTPUT_ONLY"] } }
+        ]);
+    }
+    create(value?: PartialMessage<DeleteSandboxLogsResponse>): DeleteSandboxLogsResponse {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<DeleteSandboxLogsResponse>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DeleteSandboxLogsResponse): DeleteSandboxLogsResponse {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* google.protobuf.Timestamp deleted_at */ 1:
+                    message.deletedAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.deletedAt);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: DeleteSandboxLogsResponse, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* google.protobuf.Timestamp deleted_at = 1; */
+        if (message.deletedAt)
+            Timestamp.internalBinaryWrite(message.deletedAt, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message coreweave.sandbox.v1.DeleteSandboxLogsResponse
+ */
+export const DeleteSandboxLogsResponse = new DeleteSandboxLogsResponse$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class WriteFileRequest$Type extends MessageType<WriteFileRequest> {
     constructor() {
@@ -8976,6 +9566,8 @@ export const SandboxService = new ServiceType("coreweave.sandbox.v1.SandboxServi
     { name: "Exec", options: { "google.api.http": { post: "/v1/sandboxes/{sandbox_id}:exec", body: "*" } }, I: ExecRequest, O: ExecResponse },
     { name: "StreamExec", serverStreaming: true, clientStreaming: true, options: {}, I: ExecStreamRequest, O: ExecStreamResponse },
     { name: "StreamLogs", serverStreaming: true, options: {}, I: StreamLogsRequest, O: LogEntry },
+    { name: "ListSandboxLogs", options: { "google.api.http": { get: "/v1/sandboxes/{sandbox_id}/logs" } }, I: ListSandboxLogsRequest, O: ListSandboxLogsResponse },
+    { name: "DeleteSandboxLogs", options: { "google.api.http": { delete: "/v1/sandboxes/{sandbox_id}/logs" } }, I: DeleteSandboxLogsRequest, O: DeleteSandboxLogsResponse },
     { name: "WriteFile", options: { "google.api.http": { post: "/v1/sandboxes/{sandbox_id}:writeFile", body: "*" } }, I: WriteFileRequest, O: WriteFileResponse },
     { name: "ReadFile", options: { "google.api.http": { get: "/v1/sandboxes/{sandbox_id}:readFile" } }, I: ReadFileRequest, O: ReadFileResponse },
     { name: "CreateFileSystemSnapshot", options: { "google.api.http": { post: "/v1/sandboxes/{sandbox_id}:snapshot", body: "*" } }, I: CreateFileSystemSnapshotRequest, O: FileSystemSnapshot },
