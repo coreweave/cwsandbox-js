@@ -257,6 +257,16 @@ export interface SandboxRunOptions extends RequestOptions, DataPlaneOptions, Cre
   readonly containers?: readonly Container[];
   readonly environmentVariables?: EnvironmentVariables;
   readonly fileSystemSnapshot?: FileSystemSnapshotOptions;
+  /**
+   * When `true`, services get no dedicated virtual address. `serviceUrls`
+   * then report the sandbox's own address, which is reachable only from
+   * inside its cluster and can change while the sandbox is running, so
+   * re-read it (`inspect()`) instead of caching it. Who may connect is
+   * unchanged. The backend rejects it with a `public` service that has no
+   * endpoint, and only runners that support it are eligible. Omit to leave
+   * it unset.
+   */
+  readonly headlessServices?: boolean;
   /** Registry credentials for pulling the primary container image. */
   readonly imagePullCredentials?: ImagePullCredentials;
   /**
@@ -355,6 +365,11 @@ export interface SandboxRunFromTemplateOptions
    * inherited scratch volumes can remain unmounted.
    */
   readonly fileSystemSnapshot?: FileSystemSnapshotOptions;
+  /**
+   * Same meaning as `SandboxRunOptions.headlessServices`. Any defined value,
+   * including `false`, replaces the template value; omit to inherit it.
+   */
+  readonly headlessServices?: boolean;
   /**
    * Requires `containerImage`. When replacing the container, supplying this
    * replaces spec volumes and the replacement container's mounts. Omitting it
@@ -595,6 +610,11 @@ export interface SandboxMetadata {
   readonly effectiveDnsEgress?: DnsEgressMode;
   readonly exitCode?: number;
   readonly exposedPorts?: readonly SandboxExposedPort[];
+  /**
+   * Whether services have no dedicated virtual address, echoed from the
+   * spec. When `true`, `serviceUrls` can change while the sandbox is running.
+   */
+  readonly headlessServices?: boolean;
   /** NetworkConfig bound to this sandbox. Absent on backends without NetworkConfig. */
   readonly networkConfigId?: string;
   readonly resourceLimits?: SandboxResourceSpec;
@@ -669,6 +689,8 @@ export interface Sandbox {
   readonly execStats?: SandboxExecStats;
   readonly exitCode: number | undefined;
   readonly exposedPorts: readonly SandboxExposedPort[] | undefined;
+  /** `SandboxMetadata.headlessServices` from the latest backend response that reported it. */
+  readonly headlessServices?: boolean | undefined;
   readonly networkConfigId: string | undefined;
   readonly resourceLimits: SandboxResourceSpec | undefined;
   readonly resourceRequests: SandboxResourceSpec | undefined;

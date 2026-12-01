@@ -206,6 +206,10 @@ export class Sandbox implements PublicSandbox {
     return this.metadata.exposedPorts?.map((port) => ({ ...port }));
   }
 
+  public get headlessServices(): boolean | undefined {
+    return this.metadata.headlessServices;
+  }
+
   public get networkConfigId(): string | undefined {
     return this.metadata.networkConfigId;
   }
@@ -754,6 +758,9 @@ function cloneMetadata(metadata: SandboxMetadata | undefined): Partial<SandboxMe
     ...(metadata.tags === undefined ? {} : { tags: [...metadata.tags] }),
     ...(metadata.createdAt === undefined ? {} : { createdAt: new Date(metadata.createdAt) }),
     ...(metadata.exitCode === undefined ? {} : { exitCode: metadata.exitCode }),
+    ...(metadata.headlessServices === undefined
+      ? {}
+      : { headlessServices: metadata.headlessServices }),
     ...(metadata.networkConfigId === undefined
       ? {}
       : { networkConfigId: metadata.networkConfigId }),

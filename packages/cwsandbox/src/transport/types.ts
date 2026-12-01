@@ -73,6 +73,7 @@ export interface StartSandboxFromTemplateRequest extends RequestOptions, CreateR
   readonly displayName?: string;
   readonly environmentVariables?: EnvironmentVariables;
   readonly fileSystemSnapshot?: FileSystemSnapshotOptions;
+  readonly headlessServices?: boolean;
   readonly mountedFiles?: MountedFiles;
   readonly maxLifetimeSeconds?: Seconds;
   readonly network?: NetworkOptions;

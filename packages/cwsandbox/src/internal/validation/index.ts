@@ -108,6 +108,7 @@ export function validateSandboxRunOptions(options: SandboxRunOptions): void {
   validateSecrets(options.secrets, options.environmentVariables);
   validateUniqueStringList(options.runnerIds, "runnerIds");
   validateEmptyAsUnsetString(options.runtimeClass, "runtimeClass");
+  validateOptionalBoolean(options.headlessServices, "headlessServices");
   validateSecurityContext(options.securityContext);
   validateEmptyAsUnsetString(options.workingDir, "workingDir");
   validateTags(options.tags);
@@ -169,6 +170,7 @@ export function validateSandboxRunFromTemplateOptions(
   validateSecrets(options.secrets, options.environmentVariables);
   validateUniqueStringList(options.runnerIds, "runnerIds");
   validateTags(options.tags);
+  validateOptionalBoolean(options.headlessServices, "headlessServices");
   validateOptionalBoolean(options.waitUntilRunning, "waitUntilRunning");
   validateDataPlaneMode(options.dataPlaneMode);
 }
@@ -180,6 +182,7 @@ const FROM_FILE_UNSUPPORTED_KEYS = [
   "containers",
   "environmentVariables",
   "fileSystemSnapshot",
+  "headlessServices",
   "instanceType",
   "mountedFiles",
   "networkConfigId",

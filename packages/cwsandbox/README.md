@@ -1186,6 +1186,27 @@ present and Get omits the endpoint or address. Wire `STATE_PREPARING` maps to
 (visible on Get/poll). `fromId` and list have no Create cache. Any other
 status, including `paused` and `unspecified`, clears it.
 
+Set `headlessServices: true` to give services no dedicated virtual address.
+A `serviceUrls` entry for a service without an endpoint then holds the
+sandbox's own address, which is reachable only from inside the sandbox's
+cluster and can change while the sandbox is running. Call `inspect()` for
+the current value instead of caching it. Who may connect is unchanged, and
+endpoint URLs keep working. The backend rejects it with a `public` service
+that has no endpoint, and only runners that support it are eligible.
+`runFromTemplate` takes it as an override (`false` clears a template's
+`true`); `runFromFile` does not accept it. Handles, `inspect()`, and list
+results read it back as `headlessServices`:
+
+```ts
+const sandbox = await client.run(["python", "-m", "http.server", "8000"], {
+  headlessServices: true,
+  services: [{ name: "http", port: 8000, visibility: "custom" }],
+});
+
+const info = await sandbox.inspect();
+console.log(info.headlessServices, info.serviceUrls?.[0]?.url);
+```
+
 Sandbox handles expose cached backend metadata. Use `inspect()` when you need a
 fresh one-shot metadata snapshot for traces, tool results, or logs:
 

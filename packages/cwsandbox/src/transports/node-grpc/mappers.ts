@@ -154,6 +154,9 @@ export function toProtoCreateRequest(request: StartSandboxRequest): CreateSandbo
           request.containers === undefined
             ? [toProtoContainer(request)]
             : toProtoContainers(request.containers, request),
+        ...(request.headlessServices === undefined
+          ? {}
+          : { headlessServices: request.headlessServices }),
         ...(request.maxLifetimeSeconds === undefined
           ? {}
           : { maxLifetimeSeconds: request.maxLifetimeSeconds }),
@@ -252,6 +255,11 @@ export function toProtoCreateFromTemplateRequest(
     if (volumes !== undefined) {
       overrides.volumes = volumes;
     }
+  }
+
+  if (request.headlessServices !== undefined) {
+    overrides.headlessServices = request.headlessServices;
+    hasOverride = true;
   }
 
   if (request.maxLifetimeSeconds !== undefined && request.maxLifetimeSeconds !== 0) {
@@ -947,6 +955,7 @@ function toSdkSandboxMetadata(sandbox: ProtoSandboxMessage): SandboxMetadata {
       : { effectiveRuntimeClass: status.effectiveRuntimeClass }),
     ...(effectiveDnsEgress === undefined ? {} : { effectiveDnsEgress }),
     ...(exposedPorts === undefined ? {} : { exposedPorts }),
+    ...(sandbox.spec === undefined ? {} : { headlessServices: sandbox.spec.headlessServices }),
     ...(networkConfigId === undefined || networkConfigId === "" ? {} : { networkConfigId }),
     ...(resourceLimits === undefined ? {} : { resourceLimits }),
     ...(resourceRequests === undefined ? {} : { resourceRequests }),
