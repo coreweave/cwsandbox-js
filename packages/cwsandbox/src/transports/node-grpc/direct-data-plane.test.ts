@@ -3,7 +3,7 @@
 // SPDX-PackageName: cwsandbox
 
 import { RpcError } from "@protobuf-ts/runtime-rpc";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CWSandboxAuthenticationError, CWSandboxUnavailableError } from "../../errors.js";
 import { DirectChannelPool, DirectDataPlane } from "./direct-data-plane.js";
@@ -161,6 +161,132 @@ describe("DirectDataPlane", () => {
   });
 });
 
+describe("DirectDataPlane unsupported backoff", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: 0 });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("backs off exponentially from 30 seconds to 10 minutes after UNIMPLEMENTED", async () => {
+    const connectSandbox = vi.fn<ConnectSandbox>(unimplemented);
+    const direct = createDirect(connectSandbox);
+    const attempt = async (atMs: number): Promise<number> => {
+      vi.setSystemTime(atMs);
+      await expect(direct.acquire(autoRequest("sandbox-a"))).resolves.toBeUndefined();
+      return connectSandbox.mock.calls.length;
+    };
+
+    let now = 0;
+    const cooldowns = [30_000, 60_000, 120_000, 240_000, 480_000, 600_000, 600_000];
+    for (const [index, cooldownMs] of cooldowns.entries()) {
+      expect(await attempt(now)).toBe(index + 1);
+      expect(await attempt(now + cooldownMs - 1)).toBe(index + 1);
+      now += cooldownMs;
+    }
+    expect(await attempt(now)).toBe(cooldowns.length + 1);
+  });
+
+  it("keeps cached credentials usable and resets the backoff on success", async () => {
+    const connectSandbox = vi
+      .fn<ConnectSandbox>()
+      .mockImplementationOnce(unimplemented)
+      .mockImplementationOnce(unimplemented)
+      .mockImplementationOnce(issued)
+      .mockImplementationOnce(unimplemented)
+      .mockImplementationOnce(issued);
+    const direct = createDirect(connectSandbox);
+    const exec = autoRequest("sandbox-a", SandboxDataPermission.EXEC);
+    const read = autoRequest("sandbox-a", SandboxDataPermission.READ_FILE);
+
+    await expect(direct.acquire(exec)).resolves.toBeUndefined();
+    vi.setSystemTime(30_000);
+    await expect(direct.acquire(exec)).resolves.toBeUndefined();
+    vi.setSystemTime(90_000);
+    const execLease = await direct.acquire(exec);
+    await expect(direct.acquire(read)).resolves.toBeUndefined();
+    const cachedLease = await direct.acquire(exec);
+    vi.setSystemTime(120_000);
+    const readLease = await direct.acquire(read);
+
+    expect(execLease?.client).toBe(directClient);
+    expect(cachedLease?.client).toBe(directClient);
+    expect(readLease?.client).toBe(directClient);
+    expect(connectSandbox).toHaveBeenCalledTimes(5);
+    await Promise.all([execLease, cachedLease, readLease].map((lease) => lease?.release()));
+  });
+
+  it("keeps a flat 30 second cooldown for other fallback errors", async () => {
+    const connectSandbox = vi.fn<ConnectSandbox>(() => ({
+      response: Promise.reject(new RpcError("runner busy", "UNAVAILABLE")),
+    }));
+    const direct = createDirect(connectSandbox);
+
+    for (const [index, now] of [0, 30_000, 60_000, 90_000].entries()) {
+      vi.setSystemTime(now);
+      await expect(direct.acquire(autoRequest("sandbox-a"))).resolves.toBeUndefined();
+      vi.setSystemTime(now + 29_999);
+      await expect(direct.acquire(autoRequest("sandbox-a"))).resolves.toBeUndefined();
+      expect(connectSandbox).toHaveBeenCalledTimes(index + 1);
+    }
+  });
+
+  it("tracks the backoff per sandbox", async () => {
+    const connectSandbox = vi.fn<ConnectSandbox>(unimplemented);
+    const direct = createDirect(connectSandbox);
+
+    await direct.acquire(autoRequest("sandbox-a"));
+    vi.setSystemTime(30_000);
+    await direct.acquire(autoRequest("sandbox-a"));
+    await direct.acquire(autoRequest("sandbox-b"));
+    vi.setSystemTime(60_000);
+    await direct.acquire(autoRequest("sandbox-a"));
+    await direct.acquire(autoRequest("sandbox-b"));
+
+    expect(connectSandbox.mock.calls.map(([request]) => request.sandboxId)).toEqual([
+      "sandbox-a",
+      "sandbox-a",
+      "sandbox-b",
+      "sandbox-b",
+    ]);
+  });
+
+  it("grows the backoff once for callers that share a request", async () => {
+    const connectSandbox = vi.fn<ConnectSandbox>(unimplemented);
+    const direct = createDirect(connectSandbox);
+
+    await expect(
+      Promise.all([
+        direct.acquire(autoRequest("sandbox-a")),
+        direct.acquire(autoRequest("sandbox-a")),
+      ]),
+    ).resolves.toEqual([undefined, undefined]);
+    vi.setSystemTime(30_000);
+    await direct.acquire(autoRequest("sandbox-a"));
+
+    expect(connectSandbox).toHaveBeenCalledTimes(2);
+  });
+
+  it("still requests credentials in direct mode during the backoff", async () => {
+    const connectSandbox = vi.fn<ConnectSandbox>(unimplemented);
+    const direct = createDirect(connectSandbox);
+
+    await direct.acquire(autoRequest("sandbox-a"));
+    const error = await direct
+      .acquire({ ...autoRequest("sandbox-a"), dataPlaneMode: "direct" })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(CWSandboxUnavailableError);
+    expect(error).toHaveProperty(
+      "message",
+      expect.stringContaining("direct data-plane access is not supported"),
+    );
+    expect(connectSandbox).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("DirectChannelPool", () => {
   it("bounds idle channels without evicting active streams", async () => {
     const closed: string[] = [];
@@ -230,6 +356,18 @@ function createDirect(connectSandbox: ReturnType<typeof vi.fn<ConnectSandbox>>):
     ready: Promise.resolve(),
   }));
   return new DirectDataPlane(controlClient, pool);
+}
+
+function autoRequest(sandboxId: string, permission = SandboxDataPermission.EXEC) {
+  return { dataPlaneMode: "auto" as const, permission, sandboxId };
+}
+
+function unimplemented(): ReturnType<ConnectSandbox> {
+  return { response: Promise.reject(new RpcError("not enabled", "UNIMPLEMENTED")) };
+}
+
+function issued(request: ConnectSandboxRequest): ReturnType<ConnectSandbox> {
+  return { response: Promise.resolve(connection(request.requestedPermissions)) };
 }
 
 function connection(grantedPermissions: SandboxDataPermission[]): SandboxConnection {
