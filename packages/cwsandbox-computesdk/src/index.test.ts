@@ -606,6 +606,9 @@ function createTrackingClient(options: TrackingClientOptions = {}): TrackingClie
     async deleteNetworkConfig() {
       throw new Error("deleteNetworkConfig not used in these tests.");
     },
+    async purge() {
+      throw new Error("purge not used in these tests.");
+    },
   };
 
   return {

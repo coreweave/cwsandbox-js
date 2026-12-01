@@ -11,6 +11,7 @@ import type {
   LogRawStream,
   LogStream,
   ProcessResult,
+  PurgeOptions,
 } from "./index.js";
 import {
   createCommandProcess,
@@ -60,6 +61,7 @@ interface TransportCalls {
   readonly exec: ExecRequest[];
   readonly get: GetSandboxRequest[];
   readonly list: ListSandboxesOptions[];
+  readonly purge: PurgeOptions[];
   readonly start: StartSandboxRequest[];
   readonly startFromFile: StartSandboxFromFileRequest[];
   readonly startFromTemplate: StartSandboxFromTemplateRequest[];
@@ -102,6 +104,23 @@ describe("SandboxTransport contract", () => {
       sandboxId: "delete-me",
       timeoutMs: 789,
     });
+  });
+
+  it("routes purge to the transport with the caller's selector", async () => {
+    const { calls, transport, fileAdapter } = createContractTransport();
+    const client = new SandboxClient({ fileAdapter, transport });
+
+    await expect(
+      client.purge({ dryRun: true, tags: ["contract-test"], timeoutMs: 321 }),
+    ).resolves.toEqual({ failedSandboxIds: [], purgeCount: 2, retryableFailedSandboxIds: [] });
+
+    expect(expectSingle(calls.purge)).toEqual({
+      dryRun: true,
+      tags: ["contract-test"],
+      timeoutMs: 321,
+    });
+    expect(calls.delete).toEqual([]);
+    expect(calls.stop).toEqual([]);
   });
 
   it("routes runFromTemplate through startFromTemplate with a normalized command", async () => {
@@ -272,6 +291,7 @@ function createContractTransport(): {
     exec: [],
     get: [],
     list: [],
+    purge: [],
     start: [],
     startFromFile: [],
     startFromTemplate: [],
@@ -353,6 +373,10 @@ function createContractTransport(): {
         return {
           sandboxes: [],
         };
+      },
+      async purge(options) {
+        calls.purge.push(options);
+        return { failedSandboxIds: [], purgeCount: 2, retryableFailedSandboxIds: [] };
       },
       async start(request) {
         calls.start.push(request);

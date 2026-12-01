@@ -16,6 +16,8 @@ import type {
   GetSandboxResult,
   ListSandboxesOptions,
   ListSandboxesResult,
+  PurgeOptions,
+  PurgeResult,
   StartSandboxResult,
 } from "../../public/sandbox.js";
 import type { SandboxTransport } from "../../transport.js";
@@ -57,6 +59,7 @@ import {
   DeleteFileSystemSnapshotRequest as ProtoDeleteFileSystemSnapshotRequest,
   GetFileSystemSnapshotRequest as ProtoGetFileSystemSnapshotRequest,
   ListFileSystemSnapshotsRequest as ProtoListFileSystemSnapshotsRequest,
+  PurgeSandboxesRequest as ProtoPurgeSandboxesRequest,
   SandboxDataPermission,
 } from "./generated/coreweave/sandbox/v1/sandbox.js";
 import { startGrpcLogStream } from "./log-stream.js";
@@ -208,6 +211,29 @@ export class GrpcSandboxTransport implements SandboxTransport {
       request.sandboxId,
     );
     this.directDataPlane.discardSandbox(request.sandboxId);
+  }
+
+  /** Never retried: the caller decides whether to purge again. */
+  public async purge(options: PurgeOptions): Promise<PurgeResult> {
+    const response = await withGrpcErrorMapping(
+      "Purge sandboxes",
+      () =>
+        this.client.purgeSandboxes(
+          // requestId is reserved: the server rejects any non-empty value.
+          ProtoPurgeSandboxesRequest.create({
+            dryRun: options.dryRun === true,
+            purgeAll: options.purgeAll === true,
+            tags: [...(options.tags ?? [])],
+          }),
+          toRpcOptions(options),
+        ).response,
+    );
+
+    return {
+      failedSandboxIds: [...response.failedSandboxIds],
+      purgeCount: response.purgeCount,
+      retryableFailedSandboxIds: [...response.retryableFailedSandboxIds],
+    };
   }
 
   public async createFileSystemSnapshot(

@@ -512,6 +512,36 @@ export interface DeleteOptions extends RequestOptions {
   readonly missingOk?: boolean;
 }
 
+/** Options for `SandboxClient.purge`. Pass non-empty `tags` or `purgeAll: true`, not both. */
+export interface PurgeOptions extends RequestOptions {
+  /** Purge sandboxes that carry all of these tags. Required unless `purgeAll` is true. */
+  readonly tags?: readonly SandboxTag[];
+  /**
+   * Purge every active sandbox in scope. Cannot be combined with `tags`. For a
+   * caller with the `sandbox_admin` permission this includes other people's
+   * sandboxes; prefer unique tags and a `dryRun` first.
+   */
+  readonly purgeAll?: boolean;
+  /** Count the sandboxes that would be purged and stop nothing. */
+  readonly dryRun?: boolean;
+}
+
+export interface PurgeResult {
+  /**
+   * Sandboxes this call stopped. On a dry run, the number it would stop.
+   * Sandboxes that were already stopping, or that ended on their own during
+   * the call, are not counted.
+   */
+  readonly purgeCount: number;
+  /** Matched sandboxes that could not be stopped. Empty on a dry run. */
+  readonly failedSandboxIds: readonly SandboxId[];
+  /**
+   * The subset of `failedSandboxIds` whose failure was transient. The SDK does
+   * not retry them; purge again with the same tags to try once more.
+   */
+  readonly retryableFailedSandboxIds: readonly SandboxId[];
+}
+
 export interface ListSandboxesOptions extends RequestOptions {
   readonly pageSize?: number;
   readonly pageToken?: string;

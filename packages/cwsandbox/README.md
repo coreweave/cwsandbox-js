@@ -154,6 +154,7 @@ pnpm --dir examples/tanstack typecheck
   `createSandboxClientFromEnv`). Direct construction and transport replacement are not
   supported public APIs.
 - `SandboxClient` creates, reconnects, lists, and deletes sandboxes.
+  `client.purge({ tags })` stops every matching sandbox in one call.
 - `createSandboxClientFromEnv()` in `@coreweave/cwsandbox/node` wires the Node gRPC transport from environment variables.
 - `client.withSandbox(callback, options)` runs short-lived work in a ready sandbox with automatic cleanup.
 - `client.create(options)` starts a long-lived ready sandbox you manage explicitly.
@@ -1534,6 +1535,34 @@ const sandboxes = await client.listAll({
 
 await Promise.all(sandboxes.map((sandbox) => sandbox.delete({ missingOk: true })));
 ```
+
+Or stop every active sandbox that carries all of the tags in one call with
+`purge`. Pass exactly one selector, non-empty `tags` or `purgeAll: true`;
+neither or both throws `CWSandboxValidationError`. Run with `dryRun: true` first
+to see how many sandboxes would stop:
+
+```ts
+const preview = await client.purge({ tags: ["project-demo"], dryRun: true });
+console.log(`would stop ${preview.purgeCount}`);
+
+const result = await client.purge({ tags: ["project-demo"] });
+if (result.retryableFailedSandboxIds.length > 0) {
+  await client.purge({ tags: ["project-demo"] });
+}
+```
+
+Scope matches `list`: active sandboxes in your organization, limited to your
+own unless you have the `sandbox_admin` permission, which extends it to every
+user's sandboxes in the organization. Sandboxes that are already stopping are
+skipped and not counted. `purgeCount` is how many this call stopped (on a dry
+run, how many it would stop), `failedSandboxIds` lists matches it could not
+stop, and `retryableFailedSandboxIds` is the transient subset. The SDK never
+retries a purge. If the call rejects, some sandboxes may already be stopping
+and there is no partial result; call again with the same selector.
+
+> **Warning:** `purgeAll: true` stops every active sandbox in scope. For a
+> `sandbox_admin` caller that includes other people's sandboxes. Prefer tags
+> unique to your workload, and run with `dryRun: true` first.
 
 ## Error Handling
 

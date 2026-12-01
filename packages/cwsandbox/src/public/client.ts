@@ -23,6 +23,8 @@ import type {
   ListSandboxesOptions,
   ListSandboxesResult,
   ListSnapshotsOptions,
+  PurgeOptions,
+  PurgeResult,
   Sandbox,
   SandboxId,
   SandboxListOptions,
@@ -69,6 +71,28 @@ export interface SandboxClient {
   listSandboxes(options?: SandboxListOptions): SandboxList;
   listAll(options?: SandboxListOptions): Promise<readonly Sandbox[]>;
   delete(sandboxId: SandboxId, options?: DeleteOptions): Promise<void>;
+  /**
+   * Stops every active sandbox that matches, in one call. Pass exactly one
+   * selector: non-empty `tags` (a sandbox must carry all of them) or
+   * `purgeAll: true`. Neither or both throws `CWSandboxValidationError` before
+   * any request is sent.
+   *
+   * Scope matches `list`: active sandboxes in the caller's organization,
+   * limited to the caller's own sandboxes unless the caller has the
+   * `sandbox_admin` permission, which extends it to every user's sandboxes in
+   * the organization. Sandboxes that are already stopping are skipped and not
+   * counted.
+   *
+   * **Warning:** `purgeAll: true` stops every active sandbox in scope, other
+   * people's included for a `sandbox_admin` caller. Prefer unique tags and run
+   * with `dryRun: true` first.
+   *
+   * Resolves once the server has asked each matched sandbox to stop. Stopping
+   * is best effort; failures are listed in the result. The SDK never retries a
+   * purge. If the call rejects, some sandboxes may already be stopping and
+   * there is no partial result; call again with the same selector.
+   */
+  purge(options: PurgeOptions): Promise<PurgeResult>;
   getSnapshot(snapshotId: string, options?: RequestOptions): Promise<FileSystemSnapshotResult>;
   listSnapshots(options?: ListSnapshotsOptions): Promise<readonly FileSystemSnapshotResult[]>;
   deleteSnapshot(snapshotId: string, options?: DeleteSnapshotOptions): Promise<void>;

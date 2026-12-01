@@ -174,6 +174,8 @@ export type {
   ListSandboxesOptions,
   ListSandboxesResult,
   ObjectStoragePermission,
+  PurgeOptions,
+  PurgeResult,
   RegisteredVolumeOptions,
   Sandbox,
   SandboxAnnotations,

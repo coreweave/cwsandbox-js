@@ -15,6 +15,8 @@ import type {
   GetSandboxResult,
   ListSandboxesOptions,
   ListSandboxesResult,
+  PurgeOptions,
+  PurgeResult,
   StartSandboxResult,
 } from "./public/sandbox.js";
 import type {
@@ -49,6 +51,7 @@ export interface SandboxTransport {
   get(request: GetSandboxRequest): Promise<GetSandboxResult>;
   list(options: ListSandboxesOptions): Promise<ListSandboxesResult>;
   delete(request: DeleteSandboxRequest): Promise<void>;
+  purge(options: PurgeOptions): Promise<PurgeResult>;
   createFileSystemSnapshot(
     request: CreateFileSystemSnapshotRequest,
   ): Promise<FileSystemSnapshotResult>;
