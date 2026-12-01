@@ -37,6 +37,7 @@ import type {
   TlsPassthroughEndpointStatus,
 } from "./public/network.js";
 import type {
+  BuildLogs,
   DeleteOptions,
   FileSystemSnapshotResult,
   GetSandboxResult,
@@ -54,6 +55,7 @@ import type {
   SnapshotOptions,
   WaitOptions,
 } from "./public/sandbox.js";
+import { SandboxBuildLogs } from "./runtime/build-logs.js";
 import { createSandboxCommands, execCommand } from "./runtime/commands.js";
 import type { ExecStatsCounter, SandboxRuntime } from "./runtime/context.js";
 import { FileTransfer } from "./runtime/file-transfer.js";
@@ -408,6 +410,20 @@ export class Sandbox implements PublicSandbox {
       // until the next inspect() rather than reporting the update as failed.
     }
     return result;
+  }
+
+  public async getBuildLogs(service: string, options: RequestOptions = {}): Promise<BuildLogs> {
+    validateRequestOptions(options);
+    if (typeof service !== "string" || service.length === 0) {
+      throw new CWSandboxValidationError("service must be a non-empty Compose service name.");
+    }
+    const result = await this.runtime.transport.getBuildLogs({
+      sandboxId: this.sandboxId,
+      service,
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+      ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+    });
+    return new SandboxBuildLogs(this.sandboxId, result);
   }
 
   public async [Symbol.asyncDispose](): Promise<void> {

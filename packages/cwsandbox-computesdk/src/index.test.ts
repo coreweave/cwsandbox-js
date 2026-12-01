@@ -519,6 +519,9 @@ function createTrackingClient(options: TrackingClientOptions = {}): TrackingClie
       updateNetwork: async () => {
         throw new Error("updateNetwork not used");
       },
+      getBuildLogs: async () => {
+        throw new Error("getBuildLogs not used");
+      },
       startedAt: new Date("2026-01-01T00:00:00.000Z"),
       status,
       statusReason: undefined,

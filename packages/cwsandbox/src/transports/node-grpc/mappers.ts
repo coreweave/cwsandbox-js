@@ -62,6 +62,7 @@ import type { SecretInput, Secrets } from "../../public/secrets.js";
 import type {
   CreateNetworkConfigRequest,
   ExecRequest,
+  GetBuildLogsResult,
   UpdateNetworkConfigRequest,
   StartSandboxFromFileRequest,
   StartSandboxFromTemplateRequest,
@@ -116,6 +117,7 @@ import {
   type Container as ProtoContainer,
   type ExecResponse as ProtoExecResponse,
   type FileSystemSnapshot as ProtoFileSystemSnapshot,
+  type GetSandboxBuildLogsResponse as ProtoGetSandboxBuildLogsResponse,
   type Gpu,
   type Sandbox as ProtoSandboxMessage,
   type ServiceStatus as ProtoServiceStatus,
@@ -1531,6 +1533,11 @@ function toSdkConfigIngressRule(rule: ProtoIngressRule): IngressRule | undefined
     default:
       return undefined;
   }
+}
+
+export function toSdkBuildLogs(response: ProtoGetSandboxBuildLogsResponse): GetBuildLogsResult {
+  const expireTime = toDate(response.expireTime);
+  return { url: response.url, ...(expireTime === undefined ? {} : { expireTime }) };
 }
 
 export function toSdkFileSystemSnapshot(

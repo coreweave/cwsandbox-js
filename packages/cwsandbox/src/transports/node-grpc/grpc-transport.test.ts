@@ -5,11 +5,17 @@
 import { RpcError, type RpcOptions } from "@protobuf-ts/runtime-rpc";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CWSandboxTimeoutError, CWSandboxUnavailableError } from "../../errors.js";
+import {
+  CWSandboxNotFoundError,
+  CWSandboxTimeoutError,
+  CWSandboxTransportError,
+  CWSandboxUnavailableError,
+} from "../../errors.js";
 import { CWSANDBOX_RUNNER_SHARD_RETIRING } from "../../internal/error-info.js";
 import type { DirectDataPlaneLease } from "./direct-data-plane.js";
 import {
   ExecResponse,
+  GetSandboxBuildLogsResponse,
   ListFileSystemSnapshotsResponse,
   PurgeSandboxesResponse,
 } from "./generated/coreweave/sandbox/v1/sandbox.js";
@@ -288,5 +294,115 @@ describe("purge request", () => {
       CWSandboxUnavailableError,
     );
     expect(purge).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("getBuildLogs request", () => {
+  function spyOnGetBuildLogs(outcome: GetSandboxBuildLogsResponse | RpcError) {
+    const transport = new GrpcSandboxTransport({ apiKey: "test", baseUrl: "http://127.0.0.1:1" });
+    const call = vi.spyOn(transport.clients.client, "getSandboxBuildLogs").mockImplementation(
+      () =>
+        ({
+          response:
+            outcome instanceof RpcError ? Promise.reject(outcome) : Promise.resolve(outcome),
+        }) as unknown as ReturnType<typeof transport.clients.client.getSandboxBuildLogs>,
+    );
+    return { call, transport };
+  }
+
+  it("sends the sandbox ID and service and reads the link and expiry", async () => {
+    const { call, transport } = spyOnGetBuildLogs(
+      GetSandboxBuildLogsResponse.create({
+        url: "https://storage.example.com/log?X-Amz-Signature=s",
+        expireTime: { seconds: "1796040300", nanos: 250_000_000 },
+      }),
+    );
+
+    const result = await transport.getBuildLogs({
+      sandboxId: "sbx-1",
+      service: "api",
+      timeoutMs: 1_000,
+    });
+
+    expect(call.mock.calls[0]?.[0]).toEqual({ sandboxId: "sbx-1", service: "api" });
+    expect(call.mock.calls[0]?.[1]).toMatchObject({ timeout: 1_000 });
+    expect(result).toEqual({
+      expireTime: new Date(1_796_040_300_250),
+      url: "https://storage.example.com/log?X-Amz-Signature=s",
+    });
+  });
+
+  it("omits expireTime when the server sends none", async () => {
+    const { transport } = spyOnGetBuildLogs(
+      GetSandboxBuildLogsResponse.create({ url: "https://storage.example.com/log" }),
+    );
+
+    const result = await transport.getBuildLogs({ sandboxId: "sbx-1", service: "api" });
+
+    expect(result).toEqual({ url: "https://storage.example.com/log" });
+  });
+
+  it.each([
+    {
+      code: "NOT_FOUND",
+      metadata: {},
+      reason: "CWSANDBOX_BUILD_LOGS_NOT_FOUND",
+      type: CWSandboxNotFoundError,
+    },
+    {
+      code: "UNAVAILABLE",
+      metadata: {},
+      reason: "CWSANDBOX_BUILD_LOGS_PENDING",
+      retryDelayMs: 5_000,
+      type: CWSandboxUnavailableError,
+    },
+    {
+      code: "FAILED_PRECONDITION",
+      metadata: { archive_error: "archive_missing", capture_error: "capture_unavailable" },
+      reason: "CWSANDBOX_BUILD_LOGS_UNAVAILABLE",
+      type: CWSandboxTransportError,
+    },
+    {
+      code: "FAILED_PRECONDITION",
+      metadata: {},
+      reason: "CWSANDBOX_BUILD_LOGS_EXPIRED",
+      type: CWSandboxTransportError,
+    },
+    {
+      code: "UNIMPLEMENTED",
+      metadata: {},
+      reason: "CWSANDBOX_NOT_IMPLEMENTED",
+      type: CWSandboxTransportError,
+    },
+  ])("maps $reason to $type.name", async ({ code, metadata, reason, retryDelayMs, type }) => {
+    const { call, transport } = spyOnGetBuildLogs(
+      new RpcError(
+        "boom",
+        code,
+        statusDetailsMeta({
+          errorInfos: [{ metadata, reason }],
+          ...(retryDelayMs === undefined
+            ? {}
+            : { retryInfos: [{ retrySeconds: retryDelayMs / 1000 }] }),
+        }),
+      ),
+    );
+
+    const error = await transport.getBuildLogs({ sandboxId: "sbx-1", service: "api" }).then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+
+    expect(error).toBeInstanceOf(CWSandboxTransportError);
+    expect((error as Error).constructor).toBe(type);
+    expect(error).toMatchObject({
+      metadata,
+      operation: "Get build logs",
+      reason,
+      retryDelayMs,
+      sandboxId: "sbx-1",
+      transportCode: code,
+    });
+    expect(call).toHaveBeenCalledTimes(1);
   });
 });

@@ -5,6 +5,7 @@
 import { expectTypeOf, test } from "vitest";
 
 import {
+  type BuildLogs,
   CWSandboxExecutionError,
   type CWSandboxNameInUseError,
   type CWSandboxTransportError,
@@ -65,6 +66,7 @@ import {
   type ProcessResult,
   type PurgeOptions,
   type PurgeResult,
+  type RequestOptions,
   type ResourceRequestsAndLimits,
   type Sandbox,
   type SandboxAnnotations,
@@ -854,6 +856,12 @@ test("public API types", async () => {
   expectTypeOf(sandbox.updateNetwork({ denyIngress: true })).toEqualTypeOf<
     Promise<NetworkConfigResult>
   >();
+  expectTypeOf(sandbox.getBuildLogs("api", { timeoutMs: 1_000 })).toEqualTypeOf<
+    Promise<BuildLogs>
+  >();
+  expectTypeOf<BuildLogs["url"]>().toEqualTypeOf<string>();
+  expectTypeOf<BuildLogs["expireTime"]>().toEqualTypeOf<Date | undefined>();
+  expectTypeOf<BuildLogs["text"]>().toEqualTypeOf<(options?: RequestOptions) => Promise<string>>();
   expectTypeOf<NetworkConfigResult["unsupportedFields"]>().toEqualTypeOf<
     readonly NetworkConfigUnsupportedField[]
   >();

@@ -11,12 +11,21 @@
  *
  * Container engine mode runs a two-service file under Docker Compose and
  * checks that stopping one service leaves the other running and reachable.
+ *
+ * Build logs: a pull-only sandbox has no failed build, so getBuildLogs throws
+ * the documented NOT_FOUND (deployments that build Compose services) or
+ * NOT_IMPLEMENTED (the others). A real failed build is not exercised here.
  */
 
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Sandbox, SandboxClient } from "@coreweave/cwsandbox";
+import {
+  CWSandboxNotFoundError,
+  CWSandboxTransportError,
+  type Sandbox,
+  type SandboxClient,
+} from "@coreweave/cwsandbox";
 import { createSandboxClientFromEnv } from "@coreweave/cwsandbox/node";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -229,6 +238,41 @@ describeWithCredentials("live runFromFile smoke", { sequential: true }, () => {
       }
     },
     engineTestTimeoutMs,
+  );
+
+  it(
+    "reports no build logs for a sandbox without a build",
+    async () => {
+      logFromFileSmoke("getBuildLogs without a build");
+      let sandbox: Sandbox | undefined;
+      try {
+        sandbox = await client.runFromFile(engineCompose, {
+          defaultResources,
+          maxLifetimeSeconds: 300,
+          primaryService: "main",
+          tags: [uniqueSmokeTag()],
+          waitUntilRunning: false,
+        });
+
+        const error: unknown = await sandbox.getBuildLogs("main").then(
+          () => undefined,
+          (caught: unknown) => caught,
+        );
+        logCaughtError(`${LOG_PREFIX} getBuildLogs`, error);
+        expect(error).toBeInstanceOf(CWSandboxTransportError);
+        const reason = (error as CWSandboxTransportError).reason;
+        expect(["CWSANDBOX_BUILD_LOGS_NOT_FOUND", "CWSANDBOX_NOT_IMPLEMENTED"]).toContain(reason);
+        expect(error).toBeInstanceOf(
+          reason === "CWSANDBOX_BUILD_LOGS_NOT_FOUND"
+            ? CWSandboxNotFoundError
+            : CWSandboxTransportError,
+        );
+      } finally {
+        logFromFileSmoke("delete sandbox", { sandboxId: sandbox?.sandboxId ?? null });
+        await sandbox?.delete({ missingOk: true });
+      }
+    },
+    fromFileTestTimeoutMs,
   );
 });
 

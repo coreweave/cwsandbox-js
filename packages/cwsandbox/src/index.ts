@@ -157,6 +157,7 @@ export type {
   ResourceSpec,
 } from "./public/resources.js";
 export type {
+  BuildLogs,
   CreateRetryOptions,
   SnapshotOptions,
   DeleteOptions,

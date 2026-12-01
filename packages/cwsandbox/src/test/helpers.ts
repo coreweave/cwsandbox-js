@@ -236,6 +236,9 @@ export function createFakeTransport(
         status: statusQueue.shift() ?? statuses.at(-1) ?? "running",
       };
     },
+    async getBuildLogs() {
+      return { url: "https://storage.example.com/build.log" };
+    },
     async list() {
       return {
         sandboxes: [

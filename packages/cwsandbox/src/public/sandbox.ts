@@ -193,6 +193,30 @@ export type FileSystemSnapshotState = "creating" | "ready" | "failed" | "deletin
 
 export type FileSystemSnapshotTrigger = "unspecified" | "manual" | "on_delete";
 
+/**
+ * Download link for the log of a Compose service build that failed, from
+ * `sandbox.getBuildLogs(service)`.
+ */
+export interface BuildLogs {
+  /**
+   * Presigned GET URL for the plain-text log. It is a bearer credential:
+   * anyone holding it can read the log until `expireTime`, so do not log or
+   * share it. It is not an own property of the object, so `JSON.stringify`,
+   * object spread, and `console.log` leave it out, and `toString()` redacts it.
+   */
+  readonly url: string;
+  /** When `url` stops working, at most five minutes after it was issued. */
+  readonly expireTime: Date | undefined;
+  /**
+   * Download the log text. Sends no SDK credentials and accepts only
+   * http(s) URLs. A redirect or non-2xx answer throws
+   * `CWSandboxTransportError` with the HTTP status as `transportCode`; an
+   * expired link answers 403, so call `getBuildLogs()` again. Error messages
+   * never contain the URL. `timeoutMs` throws `CWSandboxTimeoutError`.
+   */
+  text(options?: RequestOptions): Promise<string>;
+}
+
 /** Org-scoped file-system snapshot record from Get/List, and from `snapshot()` once READY. */
 export interface FileSystemSnapshotResult {
   readonly snapshotId: string;
@@ -747,5 +771,24 @@ export interface Sandbox {
     network: NetworkOptions,
     options?: UpdateNetworkConfigOptions,
   ): Promise<NetworkConfigResult>;
+  /**
+   * Get a short-lived download link for the log of a Compose service build
+   * that failed during `runFromFile`. A failed build ends the sandbox
+   * `failed` with a `statusReason` starting with `build_`. Logs stay
+   * available for 24 hours after the build failed, also after the sandbox is
+   * stopped or deleted. Each call returns a fresh link.
+   *
+   * Throws `CWSandboxValidationError` for an empty `service`. Server errors
+   * keep their AIP-193 `reason`: `CWSANDBOX_BUILD_LOGS_NOT_FOUND` is
+   * `CWSandboxNotFoundError` (no failed build the caller can see for this
+   * sandbox and service, also while the build is still running);
+   * `CWSANDBOX_BUILD_LOGS_PENDING` is `CWSandboxUnavailableError` with
+   * `retryDelayMs` (not retried automatically);
+   * `CWSANDBOX_BUILD_LOGS_UNAVAILABLE` (`metadata` may carry
+   * `capture_error` and `archive_error`), `CWSANDBOX_BUILD_LOGS_EXPIRED`, and
+   * `CWSANDBOX_NOT_IMPLEMENTED` (the deployment does not build Compose
+   * services) are `CWSandboxTransportError`.
+   */
+  getBuildLogs(service: string, options?: RequestOptions): Promise<BuildLogs>;
   [Symbol.asyncDispose](): Promise<void>;
 }
