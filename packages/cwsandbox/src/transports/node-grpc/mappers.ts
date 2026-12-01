@@ -49,6 +49,7 @@ import type {
   ImagePullCredentials as SdkImagePullCredentials,
   ListSandboxesOptions,
   ListSandboxesResult,
+  PlacementMode,
   SandboxContainerStatus,
   SandboxControl,
   SandboxExposedPort,
@@ -201,7 +202,8 @@ export function toProtoCreateRequest(request: StartSandboxRequest): CreateSandbo
           ? {}
           : { networkConfigId: request.networkConfigId }),
         ...(objectStorageAccess === undefined ? {} : { objectStorageAccess }),
-        ...(runnerIds.length === 0 ? {} : { mode: SandboxMode.CKS, runnerIds }),
+        mode: toProtoSandboxMode(request.placementMode, runnerIds),
+        runnerIds,
         ...(request.runtimeClass ? { runtimeClass: request.runtimeClass } : {}),
         services: toProtoServices(request.services),
         tags: [...(request.tags ?? [])],
@@ -245,8 +247,24 @@ export function toProtoCreateFromFileRequest(
     annotations: { ...request.annotations },
     ...(request.displayName ? { displayName: request.displayName } : {}),
     tags: [...(request.tags ?? [])],
-    ...(runnerIds.length === 0 ? {} : { mode: SandboxMode.CKS, runnerIds }),
+    mode: toProtoSandboxMode(request.placementMode, runnerIds),
+    runnerIds,
   });
+}
+
+/** Non-empty `runnerIds` without a mode are a CKS pin. */
+function toProtoSandboxMode(
+  placementMode: PlacementMode | undefined,
+  runnerIds: readonly string[],
+): SandboxMode {
+  switch (placementMode) {
+    case "serverless":
+      return SandboxMode.SERVERLESS;
+    case "cks":
+      return SandboxMode.CKS;
+    default:
+      return runnerIds.length === 0 ? SandboxMode.UNSPECIFIED : SandboxMode.CKS;
+  }
 }
 
 function toProtoControl(control: SandboxControl | undefined): Control | undefined {
@@ -313,8 +331,13 @@ export function toProtoCreateFromTemplateRequest(
     hasOverride = true;
   }
 
+  const mode = toProtoSandboxMode(request.placementMode, request.runnerIds ?? []);
+  if (mode !== SandboxMode.UNSPECIFIED) {
+    overrides.mode = mode;
+    hasOverride = true;
+  }
+
   if (request.runnerIds !== undefined && request.runnerIds.length > 0) {
-    overrides.mode = SandboxMode.CKS;
     overrides.runnerIds = [...request.runnerIds];
     hasOverride = true;
   }

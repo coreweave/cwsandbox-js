@@ -61,6 +61,20 @@ export type SandboxFileContents = string | Uint8Array;
 export type SandboxControl = "unspecified" | "platform" | "container_engine";
 
 /**
+ * Where a sandbox runs: `"serverless"` is the CoreWeave-managed pool, `"cks"`
+ * is your organization's own CKS cluster. Omit for the backend default
+ * (serverless).
+ */
+export type PlacementMode = "serverless" | "cks";
+
+/**
+ * What `create` does when the first placement mode cannot place the sandbox.
+ * `"strict"` (default) fails. `"cks_then_serverless"` and
+ * `"serverless_then_cks"` retry once in the other mode with a new request ID.
+ */
+export type PlacementSpillover = "strict" | "cks_then_serverless" | "serverless_then_cks";
+
+/**
  * Registry pull credentials resolved server-side from a secret store.
  *
  * `store` and `name` select the secret, and `field` optionally selects a field
@@ -315,6 +329,23 @@ export interface SandboxRunOptions extends RequestOptions, DataPlaneOptions, Cre
    */
   readonly networkConfigId?: string;
   readonly objectStorageAccess?: SandboxObjectStorageAccess;
+  /**
+   * Placement pool, and the first mode tried when `placementSpillover` is set
+   * (omitted, it defaults to the spillover's first mode). Non-empty
+   * `runnerIds` require `"cks"` or no mode.
+   */
+  readonly placementMode?: PlacementMode;
+  /**
+   * Retry once in the other placement mode when the first cannot place the
+   * sandbox: runner capacity exhausted, placement rejected or unsatisfiable,
+   * no suitable, overloaded, or unavailable runner, or resources over the
+   * first mode's ceiling. Auth, quota, other invalid requests, and timeouts
+   * do not spill. The retry uses a new request ID; spilling to serverless
+   * drops `runnerIds`, and `"serverless_then_cks"` rejects them.
+   * `createRetryBudgetMs` applies to each mode separately; `timeoutMs` covers
+   * both. Default `"strict"`.
+   */
+  readonly placementSpillover?: PlacementSpillover;
   readonly resources?: ResourceOptions;
   readonly runnerIds?: readonly string[];
   /**
@@ -426,14 +457,20 @@ export interface SandboxRunFromTemplateOptions
    */
   readonly networkConfigId?: string;
   /**
+   * Replaces the template's placement mode. Non-empty `runnerIds` require
+   * `"cks"` or no mode.
+   */
+  readonly placementMode?: PlacementMode;
+  /** Template sandboxes do not spill to another placement mode. */
+  readonly placementSpillover?: "strict";
+  /**
    * Requires `containerImage`. When replacing the container, omitted values
    * are not inherited from the template.
    */
   readonly resources?: ResourceOptions;
   /**
    * Non-empty input replaces the complete list. Empty `[]` means inherit,
-   * not clear. Co-emits CKS mode on the wire. There is no `placementMode`
-   * option; CKS placement is only via non-empty `runnerIds`.
+   * not clear. Co-emits CKS mode on the wire.
    */
   readonly runnerIds?: readonly string[];
   /**
@@ -506,10 +543,11 @@ export interface SandboxRunFromFileOptions
   readonly maxLifetimeSeconds?: Seconds;
   readonly network?: NetworkOptions;
   readonly objectStorageAccess?: SandboxObjectStorageAccess;
-  /**
-   * Non-empty input pins CKS runners. There is no `placementMode` option;
-   * CKS placement is only via non-empty `runnerIds`.
-   */
+  /** Placement pool. Non-empty `runnerIds` require `"cks"` or no mode. */
+  readonly placementMode?: PlacementMode;
+  /** Compose sandboxes do not spill to another placement mode. */
+  readonly placementSpillover?: "strict";
+  /** Non-empty input pins CKS runners. */
   readonly runnerIds?: readonly string[];
   /**
    * Idempotency key that makes an ambiguous create error (for example a

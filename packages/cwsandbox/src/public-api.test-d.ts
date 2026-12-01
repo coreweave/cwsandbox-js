@@ -71,6 +71,8 @@ import {
   type EgressRule,
   type IngressRule,
   type ObjectStoragePermission,
+  type PlacementMode,
+  type PlacementSpillover,
   type ProcessResult,
   type PurgeOptions,
   type PurgeResult,
@@ -181,6 +183,13 @@ test("public API types", async () => {
       volumes: [{ mountPath: "/data", name: "data", readOnly: true, volumeId: "vol-123" }],
     }),
   ).toEqualTypeOf<ReturnType<SandboxClient["runFromTemplate"]>>();
+  expectTypeOf(
+    client.runFromTemplate("template-id", { placementMode: "cks", placementSpillover: "strict" }),
+  ).toEqualTypeOf<ReturnType<SandboxClient["runFromTemplate"]>>();
+  void client.runFromTemplate("template-id", {
+    // @ts-expect-error template sandboxes do not spill
+    placementSpillover: "cks_then_serverless",
+  });
   void client.runFromTemplate("template-id", {
     // @ts-expect-error objectStorageAccess is not part of runFromTemplate
     objectStorageAccess: {
@@ -245,6 +254,11 @@ test("public API types", async () => {
     // @ts-expect-error buildContexts are not part of runFromFile
     buildContexts: { main: new Uint8Array() },
     primaryService: "main",
+  });
+  void client.runFromFile(composeBytes, {
+    primaryService: "main",
+    // @ts-expect-error Compose sandboxes do not spill
+    placementSpillover: "serverless_then_cks",
   });
   const sandboxControl: SandboxControl = "container_engine";
   const imagePullCredentials: ImagePullCredentials = {
@@ -345,6 +359,17 @@ test("public API types", async () => {
       runnerIds: ["runner-id"],
     }),
   ).toEqualTypeOf<ReturnType<SandboxClient["run"]>>();
+  expectTypeOf(
+    client.create({
+      placementMode: "cks",
+      placementSpillover: "cks_then_serverless",
+      runnerIds: ["runner-id"],
+    }),
+  ).toEqualTypeOf<ReturnType<SandboxClient["create"]>>();
+  expectTypeOf<PlacementMode>().toEqualTypeOf<"serverless" | "cks">();
+  expectTypeOf<PlacementSpillover>().toEqualTypeOf<
+    "strict" | "cks_then_serverless" | "serverless_then_cks"
+  >();
   expectTypeOf(
     client.run(["python", "-m", "http.server", "8000"], {
       network: {

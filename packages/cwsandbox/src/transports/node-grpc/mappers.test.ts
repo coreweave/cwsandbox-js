@@ -645,6 +645,16 @@ describe("node transport mappers", () => {
       expect(request.sandbox?.spec?.runnerIds).toEqual(["runner-id"]);
     });
 
+    it.each([
+      ["serverless", SandboxMode.SERVERLESS],
+      ["cks", SandboxMode.CKS],
+    ] as const)("maps placementMode %s onto the spec mode", (placementMode, mode) => {
+      const request = toProtoCreateRequest({ command: ["python"], placementMode });
+
+      expect(request.sandbox?.spec?.mode).toBe(mode);
+      expect(request.sandbox?.spec?.runnerIds).toEqual([]);
+    });
+
     it("maps start tags onto spec tags", () => {
       const request = toProtoCreateRequest({
         command: ["python"],
@@ -1374,6 +1384,16 @@ describe("node transport mappers", () => {
       expect(overrideFieldNumbers(withoutRunners)).not.toContain(9);
       expect(overrideFieldNumbers(withoutRunners)).not.toContain(14);
     });
+
+    it.each([
+      ["serverless", SandboxMode.SERVERLESS],
+      ["cks", SandboxMode.CKS],
+    ] as const)("overrides the template mode with placementMode %s", (placementMode, mode) => {
+      const request = toProtoCreateFromTemplateRequest({ templateId, placementMode });
+
+      expect(request.overrides?.mode).toBe(mode);
+      expect(overrideFieldNumbers(request)).toEqual([14]);
+    });
   });
 
   describe("create from file requests", () => {
@@ -1407,6 +1427,20 @@ describe("node transport mappers", () => {
       );
       expect(request.networkIds).toEqual([]);
       expect(request.buildContexts).toEqual({});
+    });
+
+    it.each([
+      ["serverless", SandboxMode.SERVERLESS],
+      ["cks", SandboxMode.CKS],
+    ] as const)("maps placementMode %s onto the request mode", (placementMode, mode) => {
+      const request = toProtoCreateFromFileRequest({
+        contents: compose,
+        placementMode,
+        primaryService: "main",
+      });
+
+      expect(request.mode).toBe(mode);
+      expect(request.runnerIds).toEqual([]);
     });
 
     it("sends the caller's requestId instead of a generated one", () => {
