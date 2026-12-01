@@ -16,6 +16,7 @@ import type {
   LogStreamMode,
   NetworkConfigResult,
   ProcessResult,
+  RunnerInfo,
   SandboxStatus,
   TerminalSession,
   VolumeResult,
@@ -65,6 +66,28 @@ export function createFakeVolume(
     locality: "global",
     accessModes: [],
     attachedSandboxCount: 0,
+    ...overrides,
+  };
+}
+
+export function createFakeRunner(
+  runnerId: string,
+  overrides: Partial<RunnerInfo> = {},
+): RunnerInfo {
+  return {
+    runnerId,
+    organizationId: "org-1",
+    tags: [],
+    healthy: true,
+    isShared: false,
+    maxCpuMillicores: 4_000,
+    maxMemoryBytes: 16 * 1024 ** 3,
+    maxGpuCount: 0,
+    supportedGpuTypes: [],
+    supportedArchitectures: ["amd64"],
+    supportsPrivileged: false,
+    availableStorageClasses: [],
+    supportedServiceVisibilities: ["public"],
     ...overrides,
   };
 }
@@ -325,6 +348,12 @@ export function createFakeTransport(
     },
     async validateVolume(request) {
       return createFakeVolume(request.volumeId);
+    },
+    async listRunners() {
+      return { runners: [] };
+    },
+    async getRunner(request) {
+      return createFakeRunner(request.runnerId, { organizationId: request.organizationId });
     },
     async exec(request) {
       return createProcessResult(request.command);

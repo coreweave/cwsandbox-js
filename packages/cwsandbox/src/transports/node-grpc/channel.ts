@@ -7,6 +7,7 @@ import { GrpcTransport } from "@protobuf-ts/grpc-transport";
 
 import { CWSandboxConfigurationError } from "../../errors.js";
 import { DEFAULT_GRPC_MAX_MESSAGE_LENGTH_BYTES } from "../../internal/file-limits.js";
+import { DiscoveryServiceClient } from "./generated/coreweave/sandbox/v1/discovery.client.js";
 import { NetworkConfigServiceClient } from "./generated/coreweave/sandbox/v1/network_config.client.js";
 import { SandboxServiceClient } from "./generated/coreweave/sandbox/v1/sandbox.client.js";
 import { VolumeServiceClient } from "./generated/coreweave/sandbox/v1/volume.client.js";
@@ -38,6 +39,7 @@ export interface GrpcClientOptions {
 
 export interface GrpcClients {
   readonly client: SandboxServiceClient;
+  readonly discoveryClient: DiscoveryServiceClient;
   readonly networkConfigClient: NetworkConfigServiceClient;
   readonly volumeClient: VolumeServiceClient;
 }
@@ -55,6 +57,7 @@ export function createGrpcClients(options: GrpcClientOptions): GrpcClients {
 
   return {
     client: new SandboxServiceClient(transport),
+    discoveryClient: new DiscoveryServiceClient(transport),
     networkConfigClient: new NetworkConfigServiceClient(transport),
     volumeClient: new VolumeServiceClient(transport),
   };

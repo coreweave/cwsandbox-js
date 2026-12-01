@@ -633,6 +633,12 @@ function createTrackingClient(options: TrackingClientOptions = {}): TrackingClie
     async waitUntilVolumeReady() {
       throw new Error("waitUntilVolumeReady not used in these tests.");
     },
+    async listRunners() {
+      throw new Error("listRunners not used in these tests.");
+    },
+    async getRunner() {
+      throw new Error("getRunner not used in these tests.");
+    },
   };
 
   return {

@@ -9,6 +9,7 @@ import type {
   ProcessResult,
   TerminalSession,
 } from "../../public/commands.js";
+import type { RunnerInfo } from "../../public/discovery.js";
 import type { LogEntryStream, LogRawStream, LogStream } from "../../public/logs.js";
 import type { NetworkConfigResult } from "../../public/network-config.js";
 import type {
@@ -33,11 +34,14 @@ import type {
   GetBuildLogsResult,
   GetFileSystemSnapshotRequest,
   GetNetworkConfigRequest,
+  GetRunnerRequest,
   GetSandboxRequest,
   ListFileSystemSnapshotsRequest,
   ListFileSystemSnapshotsResult,
   ListNetworkConfigsRequest,
   ListNetworkConfigsResult,
+  ListRunnersRequest,
+  ListRunnersResult,
   StartSandboxFromFileRequest,
   StartSandboxFromTemplateRequest,
   StartCommandRequest,
@@ -59,6 +63,10 @@ import { createGrpcClients, type GrpcClients, type GrpcMetadata } from "./channe
 import { startGrpcCommand } from "./command-stream.js";
 import { DirectDataPlane, type DirectDataPlaneLease } from "./direct-data-plane.js";
 import { isGrpcUnavailable, isRunnerShardRetiringError } from "./errors.js";
+import {
+  GetAvailableRunnerRequest,
+  RunnerView,
+} from "./generated/coreweave/sandbox/v1/discovery.js";
 import {
   DeleteNetworkConfigRequest as ProtoDeleteNetworkConfigRequest,
   GetNetworkConfigRequest as ProtoGetNetworkConfigRequest,
@@ -86,6 +94,7 @@ import {
   toProtoCreateRequest,
   toProtoDeleteRequest,
   toProtoExecRequest,
+  toProtoListAvailableRunnersRequest,
   toProtoListSandboxesRequest,
   toProtoUpdateNetworkConfigRequest,
   toProtoCreateVolumeRequest,
@@ -97,6 +106,7 @@ import {
   toSdkListSandboxesResult,
   toSdkNetworkConfig,
   toSdkProcessResult,
+  toSdkRunner,
   toSdkVolume,
   toSdkStartSandboxResult,
 } from "./mappers.js";
@@ -116,12 +126,14 @@ export class GrpcSandboxTransport implements SandboxTransport {
   public readonly clients: GrpcClients;
   public readonly directDataPlane: DirectDataPlane;
   private readonly client: GrpcClients["client"];
+  private readonly discoveryClient: GrpcClients["discoveryClient"];
   private readonly networkConfigClient: GrpcClients["networkConfigClient"];
   private readonly volumeClient: GrpcClients["volumeClient"];
 
   public constructor(options: GrpcSandboxTransportOptions) {
     this.clients = createGrpcClients(options);
     this.client = this.clients.client;
+    this.discoveryClient = this.clients.discoveryClient;
     this.networkConfigClient = this.clients.networkConfigClient;
     this.volumeClient = this.clients.volumeClient;
     this.directDataPlane = new DirectDataPlane(this.client);
@@ -511,6 +523,39 @@ export class GrpcSandboxTransport implements SandboxTransport {
     );
 
     return toSdkVolume(response);
+  }
+
+  public async listRunners(request: ListRunnersRequest): Promise<ListRunnersResult> {
+    const response = await withGrpcErrorMapping(
+      "List runners",
+      () =>
+        this.discoveryClient.listAvailableRunners(
+          toProtoListAvailableRunnersRequest(request),
+          toRpcOptions(request),
+        ).response,
+    );
+
+    return {
+      runners: response.runners.map(toSdkRunner),
+      ...(response.nextPageToken === "" ? {} : { nextPageToken: response.nextPageToken }),
+    };
+  }
+
+  public async getRunner(request: GetRunnerRequest): Promise<RunnerInfo> {
+    const response = await withGrpcErrorMapping(
+      "Get runner",
+      () =>
+        this.discoveryClient.getAvailableRunner(
+          GetAvailableRunnerRequest.create({
+            organizationId: request.organizationId,
+            runnerId: request.runnerId,
+            view: RunnerView.FULL,
+          }),
+          toRpcOptions(request),
+        ).response,
+    );
+
+    return toSdkRunner(response);
   }
 
   public async exec(request: ExecRequest): Promise<ProcessResult> {

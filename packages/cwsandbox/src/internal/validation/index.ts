@@ -693,7 +693,7 @@ function validateNonNegativeFinite(value: number | undefined, name: string): voi
   }
 }
 
-function validateNonNegativeInteger(value: number | undefined, name: string): void {
+export function validateNonNegativeInteger(value: number | undefined, name: string): void {
   validateNonNegativeFinite(value, name);
 
   if (value !== undefined && !Number.isInteger(value)) {
@@ -709,7 +709,7 @@ function validateOptionalPositiveInteger(value: number | undefined, name: string
   }
 }
 
-function validateOptionalNonBlankString(value: string | undefined, name: string): void {
+export function validateOptionalNonBlankString(value: string | undefined, name: string): void {
   if (value === undefined) {
     return;
   }
@@ -733,7 +733,7 @@ function validateEmptyAsUnsetString(value: string | undefined, name: string): vo
   }
 }
 
-function validateOptionalBoolean(value: boolean | undefined, name: string): void {
+export function validateOptionalBoolean(value: boolean | undefined, name: string): void {
   if (value !== undefined && typeof value !== "boolean") {
     throw new CWSandboxValidationError(`${name} must be a boolean.`);
   }

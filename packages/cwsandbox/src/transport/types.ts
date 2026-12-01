@@ -10,10 +10,11 @@ import type {
 } from "../public/commands.js";
 import type { RequestOptions, Seconds } from "../public/common.js";
 import type { DataPlaneMode } from "../public/data-plane.js";
+import type { RunnerInfo } from "../public/discovery.js";
 import type { MountedFiles } from "../public/files.js";
 import type { LogStreamMode, LogStreamOptions } from "../public/logs.js";
 import type { NetworkConfigResult, NetworkConfigUpdateField } from "../public/network-config.js";
-import type { NetworkOptions, Service } from "../public/network.js";
+import type { NetworkOptions, Service, ServiceVisibility } from "../public/network.js";
 import type { ResourceOptions } from "../public/resources.js";
 import type {
   CreateRetryOptions,
@@ -230,4 +231,25 @@ export interface DeleteVolumeRequest extends RequestOptions {
 
 export interface ValidateVolumeRequest extends RequestOptions {
   readonly volumeId: string;
+}
+
+export interface ListRunnersRequest extends RequestOptions {
+  readonly architecture?: string;
+  readonly gpuType?: string;
+  readonly healthyOnly?: boolean;
+  /** Ask for the full view, which adds live resources for owned runners. */
+  readonly includeResources?: boolean;
+  readonly pageToken?: string;
+  readonly runnerGroupId?: string;
+  readonly serviceVisibility?: ServiceVisibility;
+}
+
+export interface ListRunnersResult {
+  readonly nextPageToken?: string;
+  readonly runners: readonly RunnerInfo[];
+}
+
+export interface GetRunnerRequest extends RequestOptions {
+  readonly organizationId: string;
+  readonly runnerId: string;
 }

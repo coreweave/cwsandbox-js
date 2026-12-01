@@ -67,6 +67,7 @@ export {
   CWSANDBOX_FSS_SIZE_EXCEEDED,
   CWSANDBOX_NETWORK_CONFIG_IN_USE,
   CWSANDBOX_NETWORK_CONFIG_NOT_FOUND,
+  CWSANDBOX_RUNNER_NOT_FOUND,
   CWSANDBOX_RUNNER_UNAVAILABLE,
   CWSANDBOX_SANDBOX_DISPLAY_NAME_IN_USE,
   CWSANDBOX_SANDBOX_NOT_FOUND,
@@ -95,6 +96,12 @@ export type {
 export type { Milliseconds, RequestOptions, Seconds } from "./public/common.js";
 export type { Container, VolumeMount } from "./public/containers.js";
 export type { DataPlaneMode, DataPlaneOptions } from "./public/data-plane.js";
+export type {
+  GetRunnerOptions,
+  ListRunnersOptions,
+  RunnerInfo,
+  RunnerResources,
+} from "./public/discovery.js";
 export type {
   FileChunkSource,
   FileContent,

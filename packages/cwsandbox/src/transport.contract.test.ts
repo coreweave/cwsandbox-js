@@ -17,6 +17,7 @@ import {
   createCommandProcess,
   createFakeFileAdapter,
   createFakeNetworkConfig,
+  createFakeRunner,
   createFakeSnapshot,
   createFakeVolume,
   createLogStream,
@@ -36,8 +37,10 @@ import type {
   ExecRequest,
   GetBuildLogsRequest,
   GetNetworkConfigRequest,
+  GetRunnerRequest,
   GetSandboxRequest,
   ListNetworkConfigsRequest,
+  ListRunnersRequest,
   StartCommandRequest,
   StartShellRequest,
   StartSandboxFromFileRequest,
@@ -64,7 +67,9 @@ interface TransportCalls {
   readonly delete: DeleteSandboxRequest[];
   readonly deleteNetworkConfig: DeleteNetworkConfigRequest[];
   readonly getNetworkConfig: GetNetworkConfigRequest[];
+  readonly getRunner: GetRunnerRequest[];
   readonly listNetworkConfigs: ListNetworkConfigsRequest[];
+  readonly listRunners: ListRunnersRequest[];
   readonly updateNetworkConfig: UpdateNetworkConfigRequest[];
   readonly createVolume: CreateVolumeRequest[];
   readonly deleteVolume: DeleteVolumeRequest[];
@@ -257,6 +262,32 @@ describe("SandboxTransport contract", () => {
     });
   });
 
+  it("routes runner discovery and applies capacity filters client-side", async () => {
+    const { calls, transport, fileAdapter } = createContractTransport();
+    const client = new SandboxClient({ fileAdapter, transport });
+
+    const runners = await client.listRunners({
+      gpuType: "A100",
+      healthyOnly: true,
+      minAvailableCpuMillicores: 1_000,
+      serviceVisibility: "public",
+    });
+    const runner = await client.getRunner("runner-1", { organizationId: "org-2", timeoutMs: 50 });
+
+    expect(expectSingle(calls.listRunners)).toMatchObject({
+      gpuType: "A100",
+      healthyOnly: true,
+      includeResources: true,
+      serviceVisibility: "public",
+    });
+    expect(runners.map((row) => row.runnerId)).toEqual(["runner-1"]);
+    expect(expectSingle(calls.getRunner)).toMatchObject({
+      organizationId: "org-2",
+      runnerId: "runner-1",
+    });
+    expect(runner.organizationId).toBe("org-2");
+  });
+
   it("routes runFromFile through startFromFile with raw file bytes", async () => {
     const { calls, transport, fileAdapter } = createContractTransport();
     const client = new SandboxClient({ fileAdapter, transport });
@@ -365,7 +396,9 @@ function createContractTransport(): {
     updateVolume: [],
     validateVolume: [],
     getNetworkConfig: [],
+    getRunner: [],
     listNetworkConfigs: [],
+    listRunners: [],
     updateNetworkConfig: [],
     exec: [],
     get: [],
@@ -453,6 +486,26 @@ function createContractTransport(): {
       async validateVolume(request) {
         calls.validateVolume.push(request);
         return createFakeVolume(request.volumeId);
+      },
+      async listRunners(request) {
+        calls.listRunners.push(request);
+        return {
+          runners: [
+            createFakeRunner("runner-1", {
+              resources: {
+                availableCpuMillicores: 2_000,
+                availableMemoryBytes: 1024,
+                availableGpuCount: 0,
+                runningSandboxes: 1,
+              },
+            }),
+            createFakeRunner("runner-shared", { isShared: true }),
+          ],
+        };
+      },
+      async getRunner(request) {
+        calls.getRunner.push(request);
+        return createFakeRunner(request.runnerId, { organizationId: request.organizationId });
       },
       async exec(request): Promise<ProcessResult> {
         calls.exec.push(request);

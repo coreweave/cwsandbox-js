@@ -14,6 +14,7 @@ import { groupSecretsByStore, normalizeSecrets } from "../../internal/secrets.js
 import { isRegisteredVolume } from "../../internal/validation/file-system-snapshot.js";
 import type { Command, ProcessResult } from "../../public/commands.js";
 import type { Container as SdkContainer } from "../../public/containers.js";
+import type { RunnerInfo } from "../../public/discovery.js";
 import type { MountedFiles } from "../../public/files.js";
 import type {
   NetworkConfigResult,
@@ -35,6 +36,7 @@ import type {
   Service,
   ServiceProtocol as SdkServiceProtocol,
   ServiceUrl,
+  ServiceVisibility as SdkServiceVisibility,
   TenantScope as SdkTenantScope,
   TlsPassthroughEndpointStatus,
 } from "../../public/network.js";
@@ -70,6 +72,7 @@ import type {
   CreateVolumeRequest,
   ExecRequest,
   GetBuildLogsResult,
+  ListRunnersRequest,
   ListVolumesRequest,
   UpdateNetworkConfigRequest,
   UpdateVolumeRequest,
@@ -77,6 +80,11 @@ import type {
   StartSandboxFromTemplateRequest,
   StartSandboxRequest,
 } from "../../transport/types.js";
+import {
+  ListAvailableRunnersRequest,
+  RunnerView,
+  type AvailableRunner,
+} from "./generated/coreweave/sandbox/v1/discovery.js";
 import {
   CreateNetworkConfigRequest as ProtoCreateNetworkConfigRequest,
   NetworkConfig as ProtoNetworkConfig,
@@ -1808,4 +1816,77 @@ export function toSdkVolume(volume: ProtoVolume): VolumeResult {
     ...(updatedAt === undefined ? {} : { updatedAt }),
     ...(lastValidatedAt === undefined ? {} : { lastValidatedAt }),
   };
+}
+
+/** Matches the Python SDK's runner page size. */
+const RUNNER_PAGE_SIZE = 100;
+
+export function toProtoListAvailableRunnersRequest(
+  request: ListRunnersRequest,
+): ReturnType<typeof ListAvailableRunnersRequest.create> {
+  return ListAvailableRunnersRequest.create({
+    architecture: request.architecture ?? "",
+    gpuType: request.gpuType ?? "",
+    healthyOnly: request.healthyOnly ?? false,
+    pageSize: RUNNER_PAGE_SIZE,
+    pageToken: request.pageToken ?? "",
+    runnerGroupId: request.runnerGroupId ?? "",
+    serviceVisibility: toProtoVisibility(request.serviceVisibility),
+    view: request.includeResources === true ? RunnerView.FULL : RunnerView.BASIC,
+  });
+}
+
+export function toSdkRunner(runner: AvailableRunner): RunnerInfo {
+  const capabilities = runner.capabilities;
+  const resources = runner.resources;
+  const connectedAt = toDate(runner.connectedAt);
+
+  return {
+    runnerId: runner.runnerId,
+    organizationId: runner.organizationId,
+    ...(runner.runnerGroupId === "" ? {} : { runnerGroupId: runner.runnerGroupId }),
+    tags: [...runner.tags],
+    healthy: runner.healthy,
+    isShared: runner.isShared,
+    ...(connectedAt === undefined ? {} : { connectedAt }),
+    maxCpuMillicores: toInt64Number(capabilities?.maxCpuMillicores),
+    maxMemoryBytes: toInt64Number(capabilities?.maxMemoryBytes),
+    maxGpuCount: toInt64Number(capabilities?.maxGpuCount),
+    supportedGpuTypes: [...(capabilities?.supportedGpuTypes ?? [])],
+    supportedArchitectures: [...(capabilities?.supportedArchitectures ?? [])],
+    supportsPrivileged: capabilities?.supportsPrivileged ?? false,
+    availableStorageClasses: [...(capabilities?.availableStorageClasses ?? [])],
+    supportedServiceVisibilities: (capabilities?.supportedServiceVisibilities ?? []).flatMap(
+      (visibility) => toSdkServiceVisibility(visibility) ?? [],
+    ),
+    ...(resources === undefined
+      ? {}
+      : {
+          resources: {
+            availableCpuMillicores: toInt64Number(resources.availableCpuMillicores),
+            availableMemoryBytes: toInt64Number(resources.availableMemoryBytes),
+            availableGpuCount: toInt64Number(resources.availableGpuCount),
+            runningSandboxes: resources.runningSandboxes,
+          },
+        }),
+  };
+}
+
+function toSdkServiceVisibility(visibility: Visibility): SdkServiceVisibility | undefined {
+  switch (visibility) {
+    case Visibility.PUBLIC:
+      return "public";
+    case Visibility.PRIVATE:
+      return "private";
+    case Visibility.CUSTOM:
+      return "custom";
+    default:
+      return undefined;
+  }
+}
+
+/** Capacity counters; an absent or unparsable value reads as 0. */
+function toInt64Number(value: string | undefined): number {
+  const parsed = Number(value ?? "0");
+  return Number.isFinite(parsed) ? parsed : 0;
 }

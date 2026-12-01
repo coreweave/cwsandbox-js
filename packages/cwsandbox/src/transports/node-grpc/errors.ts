@@ -37,6 +37,7 @@ import {
   CWSANDBOX_FSS_SIZE_EXCEEDED,
   CWSANDBOX_NETWORK_CONFIG_IN_USE,
   CWSANDBOX_NETWORK_CONFIG_NOT_FOUND,
+  CWSANDBOX_RUNNER_NOT_FOUND,
   CWSANDBOX_RUNNER_SHARD_RETIRING,
   CWSANDBOX_SANDBOX_DISPLAY_NAME_IN_USE,
   CWSANDBOX_SANDBOX_NOT_FOUND,
@@ -76,7 +77,8 @@ export function mapGrpcError(error: unknown, context: GrpcErrorContext): CWSandb
         reason === CWSANDBOX_SANDBOX_NOT_FOUND ||
         reason === CWSANDBOX_FSS_NOT_FOUND ||
         reason === CWSANDBOX_NETWORK_CONFIG_NOT_FOUND ||
-        reason === CWSANDBOX_VOLUME_NOT_FOUND
+        reason === CWSANDBOX_VOLUME_NOT_FOUND ||
+        reason === CWSANDBOX_RUNNER_NOT_FOUND
       ) {
         return new CWSandboxNotFoundError(message, details);
       }

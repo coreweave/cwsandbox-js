@@ -23,6 +23,7 @@ import type { SandboxClient as SandboxClientInterface } from "./public/client.js
 import type { CommandInput } from "./public/commands.js";
 import type { RequestOptions } from "./public/common.js";
 import type { DataPlaneMode } from "./public/data-plane.js";
+import type { GetRunnerOptions, ListRunnersOptions, RunnerInfo } from "./public/discovery.js";
 import type {
   CreateNetworkConfigOptions,
   DeleteNetworkConfigOptions,
@@ -59,6 +60,7 @@ import type {
   VolumeResult,
   WaitUntilVolumeReadyOptions,
 } from "./public/volume.js";
+import { getRunnerRecord, listRunnerRecords } from "./runtime/discovery.js";
 import {
   createNetworkConfigRecord,
   deleteNetworkConfigRecord,
@@ -434,6 +436,14 @@ export class SandboxClient implements SandboxClientInterface {
     options: WaitUntilVolumeReadyOptions = {},
   ): Promise<VolumeResult> {
     return waitUntilVolumeReady(this.transport, volumeId, options);
+  }
+
+  public async listRunners(options: ListRunnersOptions = {}): Promise<readonly RunnerInfo[]> {
+    return listRunnerRecords(this.transport, options);
+  }
+
+  public async getRunner(runnerId: string, options: GetRunnerOptions): Promise<RunnerInfo> {
+    return getRunnerRecord(this.transport, runnerId, options);
   }
 
   public async withSandbox<TResult>(

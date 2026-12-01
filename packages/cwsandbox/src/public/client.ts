@@ -6,6 +6,7 @@
 import type { SandboxList } from "../runtime/sandbox-list.js";
 import type { CommandInput } from "./commands.js";
 import type { RequestOptions } from "./common.js";
+import type { GetRunnerOptions, ListRunnersOptions, RunnerInfo } from "./discovery.js";
 import type {
   CreateNetworkConfigOptions,
   DeleteNetworkConfigOptions,
@@ -163,6 +164,16 @@ export interface SandboxClient {
     volumeId: string,
     options?: WaitUntilVolumeReadyOptions,
   ): Promise<VolumeResult>;
+  /**
+   * Lists every page of runners visible to your organization. Filters other
+   * than `minAvailable*` are applied by the server.
+   */
+  listRunners(options?: ListRunnersOptions): Promise<readonly RunnerInfo[]>;
+  /**
+   * Gets one runner with live resources when your organization owns it.
+   * Throws `CWSandboxNotFoundError` when the runner is unknown or not visible.
+   */
+  getRunner(runnerId: string, options: GetRunnerOptions): Promise<RunnerInfo>;
   /**
    * Starts a sandbox like `create` / `run` and always stops it after the
    * callback returns or throws. A readiness failure (including abort or

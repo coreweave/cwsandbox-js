@@ -33,6 +33,7 @@ import {
   type SeccompProfile,
   type SecurityContext,
   type GetSandboxResult,
+  type ListRunnersOptions,
   type LogEntry,
   type LogEntryStream,
   type LogRawChunk,
@@ -73,6 +74,8 @@ import {
   type PurgeResult,
   type RequestOptions,
   type ResourceRequestsAndLimits,
+  type RunnerInfo,
+  type RunnerResources,
   type Sandbox,
   type SandboxAnnotations,
   type SandboxClient,
@@ -938,6 +941,24 @@ test("public API types", async () => {
 
   // @ts-expect-error runFromFile cannot bind a NetworkConfig.
   client.runFromFile(composeBytes, { networkConfigId: "agent-net", primaryService: "main" });
+
+  const runnerFilters: ListRunnersOptions = {
+    healthyOnly: true,
+    minAvailableGpuCount: 1,
+    serviceVisibility: "public",
+  };
+  expectTypeOf(client.listRunners(runnerFilters)).toEqualTypeOf<Promise<readonly RunnerInfo[]>>();
+  expectTypeOf(client.getRunner("runner-1", { organizationId: "org-1" })).toEqualTypeOf<
+    Promise<RunnerInfo>
+  >();
+  expectTypeOf<RunnerInfo["resources"]>().toEqualTypeOf<RunnerResources | undefined>();
+  expectTypeOf<RunnerInfo["connectedAt"]>().toEqualTypeOf<Date | undefined>();
+
+  // @ts-expect-error getRunner needs the owning organization.
+  void client.getRunner("runner-1");
+
+  // @ts-expect-error listRunners collects all pages and does not accept pageToken.
+  void client.listRunners({ pageToken: "page-1" });
 
   expectTypeOf(sandbox.stop({ gracefulShutdownSeconds: 5 })).toEqualTypeOf<Promise<void>>();
   // @ts-expect-error ports is not supported in v1.
