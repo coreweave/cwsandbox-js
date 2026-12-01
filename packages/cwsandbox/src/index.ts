@@ -227,3 +227,8 @@ export type {
   WaitTargetStatus,
 } from "./public/sandbox.js";
 export type { SecretInput, Secrets } from "./public/secrets.js";
+export type {
+  FileSystemSnapshotBucketConfig,
+  FileSystemSnapshotBucketMode,
+  SetSnapshotBucketConfigOptions,
+} from "./public/snapshot-bucket.js";

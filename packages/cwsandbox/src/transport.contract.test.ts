@@ -12,6 +12,7 @@ import type {
   LogStream,
   ProcessResult,
   PurgeOptions,
+  RequestOptions,
 } from "./index.js";
 import {
   createCommandProcess,
@@ -53,6 +54,7 @@ import type {
   DeleteVolumeRequest,
   GetVolumeRequest,
   ListVolumesRequest,
+  UpdateSnapshotBucketConfigRequest,
   UpdateVolumeRequest,
   ValidateVolumeRequest,
 } from "./transport/types.js";
@@ -68,6 +70,8 @@ interface TransportCalls {
   readonly deleteNetworkConfig: DeleteNetworkConfigRequest[];
   readonly getNetworkConfig: GetNetworkConfigRequest[];
   readonly getRunner: GetRunnerRequest[];
+  readonly getSnapshotBucketConfig: RequestOptions[];
+  readonly updateSnapshotBucketConfig: UpdateSnapshotBucketConfigRequest[];
   readonly listNetworkConfigs: ListNetworkConfigsRequest[];
   readonly listRunners: ListRunnersRequest[];
   readonly updateNetworkConfig: UpdateNetworkConfigRequest[];
@@ -288,6 +292,23 @@ describe("SandboxTransport contract", () => {
     expect(runner.organizationId).toBe("org-2");
   });
 
+  it("routes snapshot bucket config reads and full replacements", async () => {
+    const { calls, transport, fileAdapter } = createContractTransport();
+    const client = new SandboxClient({ fileAdapter, transport });
+
+    const current = await client.getSnapshotBucketConfig({ timeoutMs: 40 });
+    const updated = await client.setSnapshotBucketConfig({ bucketName: "org-fss" });
+    await client.setSnapshotBucketConfig({ bucketName: "", region: "" });
+
+    expect(current.mode).toBe("cw_managed");
+    expect(updated).toMatchObject({ bucketName: "org-fss", mode: "bring_your_own" });
+    expect(calls.getSnapshotBucketConfig).toHaveLength(1);
+    expect(calls.updateSnapshotBucketConfig).toEqual([
+      expect.objectContaining({ bucketName: "org-fss", region: "" }),
+      expect.objectContaining({ bucketName: "", region: "" }),
+    ]);
+  });
+
   it("routes runFromFile through startFromFile with raw file bytes", async () => {
     const { calls, transport, fileAdapter } = createContractTransport();
     const client = new SandboxClient({ fileAdapter, transport });
@@ -397,6 +418,8 @@ function createContractTransport(): {
     validateVolume: [],
     getNetworkConfig: [],
     getRunner: [],
+    getSnapshotBucketConfig: [],
+    updateSnapshotBucketConfig: [],
     listNetworkConfigs: [],
     listRunners: [],
     updateNetworkConfig: [],
@@ -444,6 +467,14 @@ function createContractTransport(): {
       },
       async deleteFileSystemSnapshot() {
         return undefined;
+      },
+      async getSnapshotBucketConfig(request) {
+        calls.getSnapshotBucketConfig.push(request);
+        return { mode: "cw_managed" };
+      },
+      async updateSnapshotBucketConfig(request) {
+        calls.updateSnapshotBucketConfig.push(request);
+        return { bucketName: request.bucketName, mode: "bring_your_own", region: request.region };
       },
       async createNetworkConfig(request) {
         calls.createNetworkConfig.push(request);

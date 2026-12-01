@@ -53,6 +53,10 @@ import type {
   SandboxRunOptions,
 } from "./public/sandbox.js";
 import type {
+  FileSystemSnapshotBucketConfig,
+  SetSnapshotBucketConfigOptions,
+} from "./public/snapshot-bucket.js";
+import type {
   CreateVolumeOptions,
   DeleteVolumeOptions,
   ListVolumesOptions,
@@ -69,6 +73,10 @@ import {
   updateNetworkConfigRecord,
 } from "./runtime/network-config.js";
 import { SandboxList } from "./runtime/sandbox-list.js";
+import {
+  getSnapshotBucketConfigRecord,
+  setSnapshotBucketConfigRecord,
+} from "./runtime/snapshot-bucket.js";
 import { getSnapshotRecord, listSnapshotRecords } from "./runtime/snapshot-inspect.js";
 import {
   createVolumeRecord,
@@ -367,6 +375,18 @@ export class SandboxClient implements SandboxClientInterface {
     options: ListSnapshotsOptions = {},
   ): Promise<readonly FileSystemSnapshotResult[]> {
     return listSnapshotRecords(this.transport, options);
+  }
+
+  public async getSnapshotBucketConfig(
+    options: RequestOptions = {},
+  ): Promise<FileSystemSnapshotBucketConfig> {
+    return getSnapshotBucketConfigRecord(this.transport, options);
+  }
+
+  public async setSnapshotBucketConfig(
+    options: SetSnapshotBucketConfigOptions,
+  ): Promise<FileSystemSnapshotBucketConfig> {
+    return setSnapshotBucketConfigRecord(this.transport, options);
   }
 
   public async createNetworkConfig(

@@ -35,6 +35,10 @@ import type {
   SandboxRunOptions,
 } from "./sandbox.js";
 import type {
+  FileSystemSnapshotBucketConfig,
+  SetSnapshotBucketConfigOptions,
+} from "./snapshot-bucket.js";
+import type {
   CreateVolumeOptions,
   DeleteVolumeOptions,
   ListVolumesOptions,
@@ -105,6 +109,16 @@ export interface SandboxClient {
   getSnapshot(snapshotId: string, options?: RequestOptions): Promise<FileSystemSnapshotResult>;
   listSnapshots(options?: ListSnapshotsOptions): Promise<readonly FileSystemSnapshotResult[]>;
   deleteSnapshot(snapshotId: string, options?: DeleteSnapshotOptions): Promise<void>;
+  /** Read the organization's snapshot bucket settings. */
+  getSnapshotBucketConfig(options?: RequestOptions): Promise<FileSystemSnapshotBucketConfig>;
+  /**
+   * Replace the organization's snapshot bucket settings, for every user in the
+   * organization. Admin only. `bucketName: ""` switches back to the
+   * CoreWeave-managed bucket.
+   */
+  setSnapshotBucketConfig(
+    options: SetSnapshotBucketConfigOptions,
+  ): Promise<FileSystemSnapshotBucketConfig>;
   /**
    * Create a reusable NetworkConfig. Bind it with
    * `create({ networkConfigId })`; one sandbox at a time.

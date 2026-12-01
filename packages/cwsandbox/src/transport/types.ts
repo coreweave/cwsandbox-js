@@ -253,3 +253,9 @@ export interface GetRunnerRequest extends RequestOptions {
   readonly organizationId: string;
   readonly runnerId: string;
 }
+
+export interface UpdateSnapshotBucketConfigRequest extends RequestOptions {
+  /** `""` means the CoreWeave-managed bucket. */
+  readonly bucketName: string;
+  readonly region: string;
+}

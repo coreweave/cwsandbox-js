@@ -10,6 +10,7 @@ import { DEFAULT_GRPC_MAX_MESSAGE_LENGTH_BYTES } from "../../internal/file-limit
 import { DiscoveryServiceClient } from "./generated/coreweave/sandbox/v1/discovery.client.js";
 import { NetworkConfigServiceClient } from "./generated/coreweave/sandbox/v1/network_config.client.js";
 import { SandboxServiceClient } from "./generated/coreweave/sandbox/v1/sandbox.client.js";
+import { SettingsServiceClient } from "./generated/coreweave/sandbox/v1/settings.client.js";
 import { VolumeServiceClient } from "./generated/coreweave/sandbox/v1/volume.client.js";
 
 /**
@@ -41,6 +42,7 @@ export interface GrpcClients {
   readonly client: SandboxServiceClient;
   readonly discoveryClient: DiscoveryServiceClient;
   readonly networkConfigClient: NetworkConfigServiceClient;
+  readonly settingsClient: SettingsServiceClient;
   readonly volumeClient: VolumeServiceClient;
 }
 
@@ -59,6 +61,7 @@ export function createGrpcClients(options: GrpcClientOptions): GrpcClients {
     client: new SandboxServiceClient(transport),
     discoveryClient: new DiscoveryServiceClient(transport),
     networkConfigClient: new NetworkConfigServiceClient(transport),
+    settingsClient: new SettingsServiceClient(transport),
     volumeClient: new VolumeServiceClient(transport),
   };
 }

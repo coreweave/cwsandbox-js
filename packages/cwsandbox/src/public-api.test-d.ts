@@ -27,6 +27,8 @@ import {
   type FileWrite,
   type FileWrites,
   type FileSystemSnapshotOptions,
+  type FileSystemSnapshotBucketConfig,
+  type FileSystemSnapshotBucketMode,
   type FileSystemSnapshotResult,
   type RegisteredVolumeOptions,
   type ScratchVolumeOptions,
@@ -959,6 +961,19 @@ test("public API types", async () => {
 
   // @ts-expect-error listRunners collects all pages and does not accept pageToken.
   void client.listRunners({ pageToken: "page-1" });
+
+  expectTypeOf(client.getSnapshotBucketConfig()).toEqualTypeOf<
+    Promise<FileSystemSnapshotBucketConfig>
+  >();
+  expectTypeOf(
+    client.setSnapshotBucketConfig({ bucketName: "org-fss", region: "us-east-1" }),
+  ).toEqualTypeOf<Promise<FileSystemSnapshotBucketConfig>>();
+  expectTypeOf<FileSystemSnapshotBucketMode>().toEqualTypeOf<
+    "unspecified" | "cw_managed" | "bring_your_own"
+  >();
+
+  // @ts-expect-error setSnapshotBucketConfig needs bucketName ("" for the managed bucket).
+  void client.setSnapshotBucketConfig({ region: "us-east-1" });
 
   expectTypeOf(sandbox.stop({ gracefulShutdownSeconds: 5 })).toEqualTypeOf<Promise<void>>();
   // @ts-expect-error ports is not supported in v1.

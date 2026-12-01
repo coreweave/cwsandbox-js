@@ -308,6 +308,19 @@ export function createFakeTransport(
     async deleteFileSystemSnapshot() {
       return undefined;
     },
+    async getSnapshotBucketConfig() {
+      return { effectiveBucketName: "cw-managed-bucket", mode: "cw_managed" };
+    },
+    async updateSnapshotBucketConfig(request) {
+      return request.bucketName === ""
+        ? { effectiveBucketName: "cw-managed-bucket", mode: "cw_managed" }
+        : {
+            bucketName: request.bucketName,
+            effectiveBucketName: request.bucketName,
+            mode: "bring_your_own",
+            region: request.region,
+          };
+    },
     async createNetworkConfig(request) {
       return createFakeNetworkConfig(request.networkConfigId, { network: request.network ?? {} });
     },

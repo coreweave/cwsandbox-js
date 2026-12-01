@@ -53,7 +53,7 @@
   "scripts": {
     "build": "tsdown",
     "prepack": "pnpm build",
-    "proto:update": "buf generate buf.build/coreweave/sandbox:b4f01469f5ec496db7d517e36606244c --template buf.gen.yaml --path coreweave/sandbox/v1/sandbox.proto --path coreweave/sandbox/v1/sandbox_data_plane.proto --path coreweave/sandbox/v1/network_config.proto --path coreweave/sandbox/v1/volume.proto --path coreweave/sandbox/v1/discovery.proto && tsx scripts/postprocess-generated.ts",
+    "proto:update": "buf generate buf.build/coreweave/sandbox:b4f01469f5ec496db7d517e36606244c --template buf.gen.yaml --path coreweave/sandbox/v1/sandbox.proto --path coreweave/sandbox/v1/sandbox_data_plane.proto --path coreweave/sandbox/v1/network_config.proto --path coreweave/sandbox/v1/volume.proto --path coreweave/sandbox/v1/discovery.proto --path coreweave/sandbox/v1/settings.proto && tsx scripts/postprocess-generated.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --config vitest.config.ts",
     "test:types": "vitest run --typecheck.only --config vitest.config.ts"

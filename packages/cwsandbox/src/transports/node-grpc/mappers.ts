@@ -62,6 +62,10 @@ import type {
 } from "../../public/sandbox.js";
 import type { SecretInput, Secrets } from "../../public/secrets.js";
 import type {
+  FileSystemSnapshotBucketConfig as SdkFileSystemSnapshotBucketConfig,
+  FileSystemSnapshotBucketMode as SdkFileSystemSnapshotBucketMode,
+} from "../../public/snapshot-bucket.js";
+import type {
   VolumeLocality as SdkVolumeLocality,
   VolumeResult,
   VolumeSource,
@@ -139,6 +143,10 @@ import {
   type Sandbox as ProtoSandboxMessage,
   type ServiceStatus as ProtoServiceStatus,
 } from "./generated/coreweave/sandbox/v1/sandbox.js";
+import {
+  FileSystemSnapshotBucketMode,
+  type FileSystemSnapshotBucketConfig as ProtoFileSystemSnapshotBucketConfig,
+} from "./generated/coreweave/sandbox/v1/settings.js";
 import {
   CreateVolumeRequest as ProtoCreateVolumeRequest,
   ListVolumesRequest as ProtoListVolumesRequest,
@@ -1889,4 +1897,30 @@ function toSdkServiceVisibility(visibility: Visibility): SdkServiceVisibility | 
 function toInt64Number(value: string | undefined): number {
   const parsed = Number(value ?? "0");
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+export function toSdkSnapshotBucketConfig(
+  config: ProtoFileSystemSnapshotBucketConfig,
+): SdkFileSystemSnapshotBucketConfig {
+  return {
+    mode: toSdkSnapshotBucketMode(config.mode),
+    ...(config.bucketName === "" ? {} : { bucketName: config.bucketName }),
+    ...(config.region === "" ? {} : { region: config.region }),
+    ...(config.effectiveBucketName === ""
+      ? {}
+      : { effectiveBucketName: config.effectiveBucketName }),
+  };
+}
+
+function toSdkSnapshotBucketMode(
+  mode: FileSystemSnapshotBucketMode,
+): SdkFileSystemSnapshotBucketMode {
+  switch (mode) {
+    case FileSystemSnapshotBucketMode.CW_MANAGED:
+      return "cw_managed";
+    case FileSystemSnapshotBucketMode.BRING_YOUR_OWN:
+      return "bring_your_own";
+    default:
+      return "unspecified";
+  }
 }

@@ -579,6 +579,12 @@ function createTrackingClient(options: TrackingClientOptions = {}): TrackingClie
     async listSnapshots() {
       throw new Error("listSnapshots not used in these tests.");
     },
+    async getSnapshotBucketConfig() {
+      throw new Error("getSnapshotBucketConfig not used in these tests.");
+    },
+    async setSnapshotBucketConfig() {
+      throw new Error("setSnapshotBucketConfig not used in these tests.");
+    },
     async withSandbox() {
       throw new Error("withSandbox not used in these tests.");
     },

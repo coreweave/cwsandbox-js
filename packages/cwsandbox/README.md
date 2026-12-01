@@ -170,7 +170,8 @@ pnpm --dir examples/tanstack typecheck
   `wait({ targetStatus: "terminal" })` to observe completion without sending Stop.
 - `sandbox.snapshot()` archives the scratch volume and waits until READY (default 600s).
   Snapshots outlive sandbox stop/delete; `client.deleteSnapshot(id, { missingOk: true })`
-  removes them.
+  removes them. `client.getSnapshotBucketConfig` / `setSnapshotBucketConfig` read and
+  set the organization's snapshot bucket.
 - `sandbox.updateNetwork(network)` changes a running sandbox's network rules.
   `client.createNetworkConfig` / `getNetworkConfig` / `listNetworkConfigs` /
   `updateNetworkConfig` / `deleteNetworkConfig` manage reusable NetworkConfigs.
@@ -708,6 +709,16 @@ try {
   }
   throw error;
 }
+```
+
+Snapshots are written to an organization-wide bucket that CoreWeave manages unless an
+admin sets the organization's own. `getSnapshotBucketConfig()` reads the setting;
+`setSnapshotBucketConfig({ bucketName, region })` replaces it for everyone in the
+organization (admin only), and `bucketName: ""` switches back to the managed bucket.
+
+```ts
+const bucket = await client.getSnapshotBucketConfig();
+console.log(bucket.mode, bucket.effectiveBucketName); // "cw_managed" | "bring_your_own"
 ```
 
 `isSnapshotError` recognizes snapshot-specific failures across existing error

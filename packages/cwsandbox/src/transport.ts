@@ -8,6 +8,7 @@ import type {
   ProcessResult,
   TerminalSession,
 } from "./public/commands.js";
+import type { RequestOptions } from "./public/common.js";
 import type { RunnerInfo } from "./public/discovery.js";
 import type { LogEntryStream, LogRawStream, LogStream } from "./public/logs.js";
 import type { NetworkConfigResult } from "./public/network-config.js";
@@ -20,6 +21,7 @@ import type {
   PurgeResult,
   StartSandboxResult,
 } from "./public/sandbox.js";
+import type { FileSystemSnapshotBucketConfig } from "./public/snapshot-bucket.js";
 import type { VolumeResult } from "./public/volume.js";
 import type {
   CreateFileSystemSnapshotRequest,
@@ -54,6 +56,7 @@ import type {
   GetVolumeRequest,
   ListVolumesRequest,
   ListVolumesResult,
+  UpdateSnapshotBucketConfigRequest,
   UpdateVolumeRequest,
   ValidateVolumeRequest,
 } from "./transport/types.js";
@@ -75,6 +78,10 @@ export interface SandboxTransport {
     request: ListFileSystemSnapshotsRequest,
   ): Promise<ListFileSystemSnapshotsResult>;
   deleteFileSystemSnapshot(request: DeleteFileSystemSnapshotRequest): Promise<void>;
+  getSnapshotBucketConfig(request: RequestOptions): Promise<FileSystemSnapshotBucketConfig>;
+  updateSnapshotBucketConfig(
+    request: UpdateSnapshotBucketConfigRequest,
+  ): Promise<FileSystemSnapshotBucketConfig>;
   createNetworkConfig(request: CreateNetworkConfigRequest): Promise<NetworkConfigResult>;
   getNetworkConfig(request: GetNetworkConfigRequest): Promise<NetworkConfigResult>;
   listNetworkConfigs(request: ListNetworkConfigsRequest): Promise<ListNetworkConfigsResult>;

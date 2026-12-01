@@ -9,6 +9,7 @@ import type {
   ProcessResult,
   TerminalSession,
 } from "../../public/commands.js";
+import type { RequestOptions } from "../../public/common.js";
 import type { RunnerInfo } from "../../public/discovery.js";
 import type { LogEntryStream, LogRawStream, LogStream } from "../../public/logs.js";
 import type { NetworkConfigResult } from "../../public/network-config.js";
@@ -21,6 +22,7 @@ import type {
   PurgeResult,
   StartSandboxResult,
 } from "../../public/sandbox.js";
+import type { FileSystemSnapshotBucketConfig } from "../../public/snapshot-bucket.js";
 import type { VolumeResult } from "../../public/volume.js";
 import type { SandboxTransport } from "../../transport.js";
 import type {
@@ -56,6 +58,7 @@ import type {
   GetVolumeRequest,
   ListVolumesRequest,
   ListVolumesResult,
+  UpdateSnapshotBucketConfigRequest,
   UpdateVolumeRequest,
   ValidateVolumeRequest,
 } from "../../transport/types.js";
@@ -82,6 +85,10 @@ import {
   SandboxDataPermission,
 } from "./generated/coreweave/sandbox/v1/sandbox.js";
 import {
+  GetFileSystemSnapshotBucketConfigRequest,
+  UpdateFileSystemSnapshotBucketConfigRequest,
+} from "./generated/coreweave/sandbox/v1/settings.js";
+import {
   DeleteVolumeRequest as ProtoDeleteVolumeRequest,
   GetVolumeRequest as ProtoGetVolumeRequest,
   ValidateVolumeRequest as ProtoValidateVolumeRequest,
@@ -107,6 +114,7 @@ import {
   toSdkNetworkConfig,
   toSdkProcessResult,
   toSdkRunner,
+  toSdkSnapshotBucketConfig,
   toSdkVolume,
   toSdkStartSandboxResult,
 } from "./mappers.js";
@@ -128,6 +136,7 @@ export class GrpcSandboxTransport implements SandboxTransport {
   private readonly client: GrpcClients["client"];
   private readonly discoveryClient: GrpcClients["discoveryClient"];
   private readonly networkConfigClient: GrpcClients["networkConfigClient"];
+  private readonly settingsClient: GrpcClients["settingsClient"];
   private readonly volumeClient: GrpcClients["volumeClient"];
 
   public constructor(options: GrpcSandboxTransportOptions) {
@@ -135,6 +144,7 @@ export class GrpcSandboxTransport implements SandboxTransport {
     this.client = this.clients.client;
     this.discoveryClient = this.clients.discoveryClient;
     this.networkConfigClient = this.clients.networkConfigClient;
+    this.settingsClient = this.clients.settingsClient;
     this.volumeClient = this.clients.volumeClient;
     this.directDataPlane = new DirectDataPlane(this.client);
   }
@@ -362,6 +372,42 @@ export class GrpcSandboxTransport implements SandboxTransport {
           toRpcOptions(request),
         ).response,
     );
+  }
+
+  public async getSnapshotBucketConfig(
+    request: RequestOptions,
+  ): Promise<FileSystemSnapshotBucketConfig> {
+    const response = await withGrpcErrorMapping(
+      "Get file-system snapshot bucket config",
+      () =>
+        this.settingsClient.getFileSystemSnapshotBucketConfig(
+          GetFileSystemSnapshotBucketConfigRequest.create(),
+          toRpcOptions(request),
+        ).response,
+    );
+
+    return toSdkSnapshotBucketConfig(response);
+  }
+
+  /** No update mask: the server replaces the whole config. */
+  public async updateSnapshotBucketConfig(
+    request: UpdateSnapshotBucketConfigRequest,
+  ): Promise<FileSystemSnapshotBucketConfig> {
+    const response = await withGrpcErrorMapping(
+      "Set file-system snapshot bucket config",
+      () =>
+        this.settingsClient.updateFileSystemSnapshotBucketConfig(
+          UpdateFileSystemSnapshotBucketConfigRequest.create({
+            fileSystemSnapshotBucketConfig: {
+              bucketName: request.bucketName,
+              region: request.region,
+            },
+          }),
+          toRpcOptions(request),
+        ).response,
+    );
+
+    return toSdkSnapshotBucketConfig(response);
   }
 
   public async createNetworkConfig(
