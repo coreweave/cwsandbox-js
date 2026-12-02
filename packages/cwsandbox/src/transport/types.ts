@@ -140,6 +140,17 @@ export interface CreateFileSystemSnapshotRequest extends RequestOptions {
   readonly scratchVolumeName?: string;
 }
 
+export interface GetBuildLogsRequest extends RequestOptions {
+  readonly sandboxId: SandboxId;
+  readonly service: string;
+}
+
+/** Holds the presigned URL; wrap it in `SandboxBuildLogs` before it leaves the SDK. */
+export interface GetBuildLogsResult {
+  readonly url: string;
+  readonly expireTime?: Date;
+}
+
 export interface GetFileSystemSnapshotRequest extends RequestOptions {
   readonly snapshotId: string;
 }

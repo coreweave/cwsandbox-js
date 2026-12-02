@@ -224,6 +224,9 @@ function createTrackingClient(): TrackingClient {
       updateNetwork: async () => {
         throw new Error("updateNetwork not used");
       },
+      getBuildLogs: async () => {
+        throw new Error("getBuildLogs not used");
+      },
       startedAt: undefined,
       status,
       statusReason: undefined,

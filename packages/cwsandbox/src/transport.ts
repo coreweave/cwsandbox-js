@@ -26,6 +26,8 @@ import type {
   DeleteNetworkConfigRequest,
   DeleteSandboxRequest,
   ExecRequest,
+  GetBuildLogsRequest,
+  GetBuildLogsResult,
   GetFileSystemSnapshotRequest,
   GetNetworkConfigRequest,
   GetSandboxRequest,
@@ -49,6 +51,7 @@ export interface SandboxTransport {
   startFromTemplate(request: StartSandboxFromTemplateRequest): Promise<StartSandboxResult>;
   startFromFile(request: StartSandboxFromFileRequest): Promise<StartSandboxResult>;
   get(request: GetSandboxRequest): Promise<GetSandboxResult>;
+  getBuildLogs(request: GetBuildLogsRequest): Promise<GetBuildLogsResult>;
   list(options: ListSandboxesOptions): Promise<ListSandboxesResult>;
   delete(request: DeleteSandboxRequest): Promise<void>;
   purge(options: PurgeOptions): Promise<PurgeResult>;

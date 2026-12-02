@@ -28,6 +28,8 @@ import type {
   DeleteNetworkConfigRequest,
   DeleteSandboxRequest,
   ExecRequest,
+  GetBuildLogsRequest,
+  GetBuildLogsResult,
   GetFileSystemSnapshotRequest,
   GetNetworkConfigRequest,
   GetSandboxRequest,
@@ -58,6 +60,7 @@ import {
   CreateFileSystemSnapshotRequest as ProtoCreateFileSystemSnapshotRequest,
   DeleteFileSystemSnapshotRequest as ProtoDeleteFileSystemSnapshotRequest,
   GetFileSystemSnapshotRequest as ProtoGetFileSystemSnapshotRequest,
+  GetSandboxBuildLogsRequest as ProtoGetSandboxBuildLogsRequest,
   ListFileSystemSnapshotsRequest as ProtoListFileSystemSnapshotsRequest,
   PurgeSandboxesRequest as ProtoPurgeSandboxesRequest,
   SandboxDataPermission,
@@ -72,6 +75,7 @@ import {
   toProtoExecRequest,
   toProtoListSandboxesRequest,
   toProtoUpdateNetworkConfigRequest,
+  toSdkBuildLogs,
   toSdkFileSystemSnapshot,
   toSdkGetSandboxResult,
   toSdkListSandboxesResult,
@@ -191,6 +195,23 @@ export class GrpcSandboxTransport implements SandboxTransport {
     );
 
     return toSdkGetSandboxResult(response);
+  }
+
+  public async getBuildLogs(request: GetBuildLogsRequest): Promise<GetBuildLogsResult> {
+    const response = await withGrpcErrorMapping(
+      "Get build logs",
+      () =>
+        this.client.getSandboxBuildLogs(
+          ProtoGetSandboxBuildLogsRequest.create({
+            sandboxId: request.sandboxId,
+            service: request.service,
+          }),
+          toRpcOptions(request),
+        ).response,
+      request.sandboxId,
+    );
+
+    return toSdkBuildLogs(response);
   }
 
   public async list(options: ListSandboxesOptions): Promise<ListSandboxesResult> {

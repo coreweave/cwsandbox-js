@@ -174,6 +174,8 @@ pnpm --dir examples/tanstack typecheck
 - `sandbox.updateNetwork(network)` changes a running sandbox's network rules.
   `client.createNetworkConfig` / `getNetworkConfig` / `listNetworkConfigs` /
   `updateNetworkConfig` / `deleteNetworkConfig` manage reusable NetworkConfigs.
+- `sandbox.getBuildLogs(service)` returns a short-lived link to the log of a Compose service
+  build that failed; `text()` downloads it.
 
 ## Direct sandbox connections
 
@@ -1401,6 +1403,46 @@ await client.withSandboxFromFile(
   },
 );
 ```
+
+### Build Logs
+
+When a Compose service build fails, the sandbox ends `failed` with a
+`statusReason` starting with `build_`. `sandbox.getBuildLogs(service)` returns
+a short-lived link to that build's plain-text log, and `text()` downloads it.
+Logs stay available for 24 hours after the build failed, also after the
+sandbox is stopped or deleted. Deployments that do not build Compose services
+throw `CWSandboxTransportError` with reason `CWSANDBOX_NOT_IMPLEMENTED`.
+
+```ts
+import { CWSandboxFailedError } from "@coreweave/cwsandbox";
+
+const built = await client.runFromFile("compose.yaml", {
+  primaryService: "app",
+  waitUntilRunning: false,
+});
+try {
+  await built.wait();
+} catch (error) {
+  if (!(error instanceof CWSandboxFailedError)) {
+    throw error;
+  }
+  const logs = await built.getBuildLogs("app");
+  console.error(await logs.text());
+}
+```
+
+`url` is a presigned link that anyone can use until `expireTime` (at most
+five minutes), so do not log or share it. It is not an own property of the
+result, so `console.log`, `JSON.stringify`, and `toString()` leave it out.
+`text()` sends no SDK credentials and treats a redirect as an error; an
+expired link answers HTTP 403, so call `getBuildLogs()` again. A missing build,
+or one still running, is `CWSandboxNotFoundError`
+(`CWSANDBOX_BUILD_LOGS_NOT_FOUND`). Logs still being stored are
+`CWSandboxUnavailableError` (`CWSANDBOX_BUILD_LOGS_PENDING`) with
+`retryDelayMs`; the SDK does not retry it. Logs that were not captured or
+are past 24 hours are `CWSandboxTransportError` with reason
+`CWSANDBOX_BUILD_LOGS_UNAVAILABLE` (`metadata` may carry `capture_error` and
+`archive_error`) or `CWSANDBOX_BUILD_LOGS_EXPIRED`.
 
 ### Container Engine Mode
 

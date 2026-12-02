@@ -33,6 +33,7 @@ import type {
   DeleteNetworkConfigRequest,
   DeleteSandboxRequest,
   ExecRequest,
+  GetBuildLogsRequest,
   GetNetworkConfigRequest,
   GetSandboxRequest,
   ListNetworkConfigsRequest,
@@ -60,6 +61,7 @@ interface TransportCalls {
   readonly updateNetworkConfig: UpdateNetworkConfigRequest[];
   readonly exec: ExecRequest[];
   readonly get: GetSandboxRequest[];
+  readonly getBuildLogs: GetBuildLogsRequest[];
   readonly list: ListSandboxesOptions[];
   readonly purge: PurgeOptions[];
   readonly start: StartSandboxRequest[];
@@ -224,6 +226,7 @@ describe("SandboxTransport contract", () => {
     await sandbox.files.write("/tmp/hello.txt", "hello", { timeoutMs: 300 });
     await sandbox.files.read("/tmp/hello.txt", { timeoutMs: 400 });
     await sandbox.logs.stream({ follow: true, timeoutMs: 500 });
+    await sandbox.getBuildLogs("api", { timeoutMs: 600 });
     await sandbox.stop({ gracefulShutdownSeconds: 1 });
     await sandbox.delete({ timeoutMs: 700 });
 
@@ -264,6 +267,11 @@ describe("SandboxTransport contract", () => {
       sandboxId: expectedSandboxId,
       timeoutMs: 500,
     });
+    expect(expectSingle(calls.getBuildLogs)).toEqual({
+      sandboxId: expectedSandboxId,
+      service: "api",
+      timeoutMs: 600,
+    });
     expect(expectSingle(calls.stop)).toMatchObject({
       gracefulShutdownSeconds: 1,
       sandboxId: expectedSandboxId,
@@ -290,6 +298,7 @@ function createContractTransport(): {
     updateNetworkConfig: [],
     exec: [],
     get: [],
+    getBuildLogs: [],
     list: [],
     purge: [],
     start: [],
@@ -361,6 +370,10 @@ function createContractTransport(): {
           sandboxId: request.sandboxId,
           status: stopped ? "terminated" : "running",
         };
+      },
+      async getBuildLogs(request) {
+        calls.getBuildLogs.push(request);
+        return { url: "https://storage.example.com/build.log" };
       },
       async getFileSystemSnapshot(request) {
         return createFakeSnapshot(request.snapshotId);
