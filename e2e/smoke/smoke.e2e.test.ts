@@ -692,6 +692,39 @@ describeWithCredentials("live CWSandbox smoke", { sequential: true }, () => {
       },
       testTimeoutMs,
     );
+
+    it(
+      "stops writeStream at its deadline or abort instead of hanging",
+      async () => {
+        const activeSandbox = currentSandbox();
+        // Far more data than fits before the deadline, so it lands mid-write.
+        async function* source(): AsyncGenerator<Uint8Array> {
+          const chunk = new Uint8Array(1024 * 1024);
+          for (let i = 0; i < 1024; i += 1) {
+            yield chunk;
+          }
+        }
+
+        const deadlinePath = `/tmp/cwsandbox-js-deadline-${sharedTag}.bin`;
+        const deadlineStart = Date.now();
+        const timeout = await rejectAndNarrow(
+          () => activeSandbox.files.writeStream(deadlinePath, source(), { timeoutMs: 3_000 }),
+          (value): value is CWSandboxFileError => value instanceof CWSandboxFileError,
+        );
+        expect(timeout.cause).toBeInstanceOf(CWSandboxTimeoutError);
+        expect(Date.now() - deadlineStart).toBeLessThan(30_000);
+
+        const abortPath = `/tmp/cwsandbox-js-abort-${sharedTag}.bin`;
+        const controller = new AbortController();
+        const abortStart = Date.now();
+        setTimeout(() => controller.abort(), 2_000);
+        await expect(
+          activeSandbox.files.writeStream(abortPath, source(), { signal: controller.signal }),
+        ).rejects.toMatchObject({ name: "AbortError" });
+        expect(Date.now() - abortStart).toBeLessThan(30_000);
+      },
+      testTimeoutMs,
+    );
   });
 
   describe("logs", () => {

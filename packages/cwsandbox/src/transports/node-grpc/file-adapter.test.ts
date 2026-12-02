@@ -260,20 +260,26 @@ describe("createGrpcFileAdapter StreamExec paths", () => {
 
     harness.onCall(0, (duplex) => {
       duplex.push(readyFrame("write-1"));
-      duplex.push(exitFrame(0));
-      duplex.end();
     });
 
     async function* source(): AsyncGenerator<Uint8Array> {
       yield payload;
     }
 
-    await adapter.writeStream({
+    const write = adapter.writeStream({
       mode: "direct",
       path: "/tmp/chunked.bin",
       sandboxId: "sbx",
       source: source(),
     });
+    // Exit only once stdin is closed, as `cat` does.
+    const duplex = await waitForCall(harness, 0);
+    await vi.waitFor(() => {
+      expect(duplex.sent.some((m) => m.message.oneofKind === "close")).toBe(true);
+    });
+    duplex.push(exitFrame(0));
+    duplex.end();
+    await write;
 
     const chunks = (harness.calls[0]?.sent ?? []).flatMap((message) =>
       message.message.oneofKind === "stdin" ? [message.message.stdin] : [],
@@ -305,6 +311,89 @@ describe("createGrpcFileAdapter StreamExec paths", () => {
       reason: CWSANDBOX_FILE_IS_DIRECTORY,
     });
     expect(initCommand(harness.calls[0]?.sent ?? [])[2]).toContain('if [ -d "$path" ]');
+  });
+
+  it.each(["direct", "atomic"] as const)(
+    "%s writeStream fails at its deadline while a stdin write is stuck",
+    async (mode) => {
+      const harness = createStreamingHarness();
+      const adapter = createGrpcFileAdapter(harness.clients);
+      harness.onCall(0, (duplex) => {
+        duplex.push(readyFrame("write-deadline"));
+        duplex.stallStdin();
+      });
+
+      await expect(
+        settledWithin(
+          adapter.writeStream({
+            expectedBytes: 1,
+            mode,
+            path: "/tmp/stuck.bin",
+            sandboxId: "sbx",
+            source: new Uint8Array([1]),
+            timeoutMs: 20,
+          }),
+          2_000,
+        ),
+      ).rejects.toMatchObject({
+        cause: { name: "CWSandboxTimeoutError" },
+        name: "CWSandboxFileError",
+      });
+    },
+  );
+
+  it("writeStream rejects with the abort reason when aborted while a stdin write is stuck", async () => {
+    const harness = createStreamingHarness();
+    const adapter = createGrpcFileAdapter(harness.clients);
+    harness.onCall(0, (duplex) => {
+      duplex.push(readyFrame("write-abort"));
+      duplex.stallStdin();
+    });
+    const controller = new AbortController();
+
+    const write = settledWithin(
+      adapter.writeStream({
+        mode: "direct",
+        path: "/tmp/stuck.bin",
+        sandboxId: "sbx",
+        signal: controller.signal,
+        source: [new Uint8Array([1]), new Uint8Array([2])],
+      }),
+      2_000,
+    );
+    await vi.waitFor(() => {
+      expect(harness.calls[0]?.sent.some((m) => m.message.oneofKind === "stdin")).toBe(true);
+    });
+    controller.abort();
+
+    await expect(write).rejects.toBe(controller.signal.reason);
+  });
+
+  it("writeStream reports the exit status when the command exits while a stdin write is stuck", async () => {
+    const harness = createStreamingHarness();
+    const adapter = createGrpcFileAdapter(harness.clients);
+    harness.onCall(0, (duplex) => {
+      duplex.push(readyFrame("write-exit"));
+      duplex.stallStdin();
+      duplex.push(stderrFrame("Path is a directory: /tmp/dir"));
+      duplex.push(exitFrame(3));
+      duplex.end();
+    });
+
+    await expect(
+      settledWithin(
+        adapter.writeStream({
+          mode: "direct",
+          path: "/tmp/dir",
+          sandboxId: "sbx",
+          source: new Uint8Array([1]),
+        }),
+        2_000,
+      ),
+    ).rejects.toMatchObject({
+      name: "CWSandboxFileError",
+      reason: CWSANDBOX_FILE_IS_DIRECTORY,
+    });
   });
 });
 
@@ -813,6 +902,7 @@ interface MockDuplex {
   end(): void;
   push(response: ExecStreamResponse): void;
   rejectSend(reason: Error): void;
+  stallStdin(): void;
 }
 
 function createStreamingHarness(): {
@@ -868,6 +958,7 @@ function createMockDuplex(
   let aborted = false;
   let abortError: unknown;
   let sendError: Error | undefined;
+  let stdinStalled = false;
   let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
   let resolveDrain!: () => void;
   const drainPromise = new Promise<void>((resolve) => {
@@ -968,6 +1059,9 @@ function createMockDuplex(
           if (sendError !== undefined) {
             return Promise.reject(sendError);
           }
+          if (stdinStalled && message.message.oneofKind === "stdin") {
+            return new Promise<never>(() => {});
+          }
         },
       },
       responses,
@@ -978,6 +1072,9 @@ function createMockDuplex(
     push,
     rejectSend(reason: Error) {
       sendError = reason;
+    },
+    stallStdin() {
+      stdinStalled = true;
     },
     sent,
     timeout: timeoutMs,

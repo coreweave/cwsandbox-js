@@ -586,12 +586,32 @@ async function grpcWriteStream(
     }
   })();
 
+  // Observed by `await collect` below; this handler also keeps an early stream
+  // failure from being reported as unhandled while stdin is still being written.
+  let streamSettled = false;
+  const settled = collect.then(
+    () => {
+      streamSettled = true;
+    },
+    () => {
+      streamSettled = true;
+    },
+  );
+  // A stdin write can stay pending forever once the stream has ended (for
+  // example at its deadline or on abort), so stop waiting when the stream settles.
+  const untilSettled = (pending: Promise<void>): Promise<void> => Promise.race([pending, settled]);
+
   try {
     for await (const chunk of iterateFileChunks(request.source)) {
       request.signal?.throwIfAborted();
-      await input.write(chunk.slice());
+      await untilSettled(input.write(chunk.slice()));
+      if (streamSettled) {
+        break;
+      }
     }
-    await input.close();
+    if (!streamSettled) {
+      await untilSettled(input.close());
+    }
 
     await collect;
 
@@ -609,7 +629,10 @@ async function grpcWriteStream(
         sandboxId: request.sandboxId,
       });
     }
-  } catch (error) {
+  } catch (caught) {
+    // An abort ends the stream first, so report the caller's reason rather
+    // than the stream error it caused.
+    const error: unknown = request.signal?.aborted === true ? request.signal.reason : caught;
     session.cancel(error);
     try {
       await collect;
