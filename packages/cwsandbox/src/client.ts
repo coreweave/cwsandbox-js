@@ -13,6 +13,7 @@ import {
   validateDeleteSnapshotOptions,
   validateDataPlaneMode,
   validateListSandboxesOptions,
+  validatePurgeOptions,
   validateRequestOptions,
   validateSandboxRunFromFileOptions,
   validateSandboxRunFromTemplateOptions,
@@ -39,6 +40,8 @@ import type {
   ListSandboxesOptions,
   ListSandboxesResult,
   ListSnapshotsOptions,
+  PurgeOptions,
+  PurgeResult,
   Sandbox as PublicSandbox,
   SandboxFileContents,
   SandboxId,
@@ -311,6 +314,11 @@ export class SandboxClient implements SandboxClientInterface {
       }),
       missingOk === true,
     );
+  }
+
+  public async purge(options: PurgeOptions): Promise<PurgeResult> {
+    validatePurgeOptions(options);
+    return this.transport.purge(options);
   }
 
   public async deleteSnapshot(

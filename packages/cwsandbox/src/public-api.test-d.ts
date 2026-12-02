@@ -63,6 +63,8 @@ import {
   type IngressRule,
   type ObjectStoragePermission,
   type ProcessResult,
+  type PurgeOptions,
+  type PurgeResult,
   type ResourceRequestsAndLimits,
   type Sandbox,
   type SandboxAnnotations,
@@ -794,6 +796,16 @@ test("public API types", async () => {
   expectTypeOf(client.listAll()).toEqualTypeOf<Promise<readonly Sandbox[]>>();
   expectTypeOf(client.delete("sandbox-123")).toEqualTypeOf<Promise<void>>();
   expectTypeOf(client.delete("sandbox-123", { missingOk: true })).toEqualTypeOf<Promise<void>>();
+  expectTypeOf(client.purge({ tags: ["batch-1"], dryRun: true })).toEqualTypeOf<
+    Promise<PurgeResult>
+  >();
+  expectTypeOf(client.purge({ purgeAll: true })).toEqualTypeOf<Promise<PurgeResult>>();
+  expectTypeOf<PurgeResult>().toEqualTypeOf<{
+    readonly failedSandboxIds: readonly string[];
+    readonly purgeCount: number;
+    readonly retryableFailedSandboxIds: readonly string[];
+  }>();
+  expectTypeOf<PurgeOptions["tags"]>().toEqualTypeOf<readonly string[] | undefined>();
   expectTypeOf(client.deleteSnapshot("snap-123")).toEqualTypeOf<Promise<void>>();
   expectTypeOf(client.deleteSnapshot("snap-123", { missingOk: true })).toEqualTypeOf<
     Promise<void>
@@ -821,6 +833,9 @@ test("public API types", async () => {
 
   // @ts-expect-error listSnapshots does not accept pageSize.
   client.listSnapshots({ pageSize: 10 });
+
+  // @ts-expect-error purge needs a selector, so options are required.
+  client.purge();
 
   expectTypeOf(
     client.createNetworkConfig("agent-net", { network: { egress: [{ dnsName: "pypi.org" }] } }),

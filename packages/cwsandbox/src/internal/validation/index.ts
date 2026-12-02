@@ -13,6 +13,7 @@ import type {
   DeleteSnapshotOptions,
   ListSandboxesOptions,
   ListSnapshotsOptions,
+  PurgeOptions,
   SandboxFileContents,
   SandboxRunFromFileOptions,
   SandboxRunFromTemplateOptions,
@@ -336,6 +337,25 @@ export function validateStopOptions(options: StopOptions): void {
 export function validateDeleteOptions(options: DeleteOptions): void {
   validateRequestOptions(options);
   validateOptionalBoolean(options.missingOk, "missingOk");
+}
+
+export function validatePurgeOptions(options: PurgeOptions): void {
+  if (!isPlainRecordValue(options)) {
+    throw new CWSandboxValidationError("options must be an object");
+  }
+  validateRequestOptions(options);
+  validateOptionalBoolean(options.purgeAll, "purgeAll");
+  validateOptionalBoolean(options.dryRun, "dryRun");
+  validateTags(options.tags);
+  const hasTags = options.tags !== undefined && options.tags.length > 0;
+  if (options.purgeAll === true && hasTags) {
+    throw new CWSandboxValidationError("purge takes tags or purgeAll: true, not both.");
+  }
+  if (options.purgeAll !== true && !hasTags) {
+    throw new CWSandboxValidationError(
+      "purge needs non-empty tags, or purgeAll: true to purge every active sandbox in scope.",
+    );
+  }
 }
 
 export function validateDeleteSnapshotOptions(options: DeleteSnapshotOptions): void {

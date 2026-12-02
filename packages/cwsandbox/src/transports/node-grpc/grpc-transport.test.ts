@@ -11,6 +11,7 @@ import type { DirectDataPlaneLease } from "./direct-data-plane.js";
 import {
   ExecResponse,
   ListFileSystemSnapshotsResponse,
+  PurgeSandboxesResponse,
 } from "./generated/coreweave/sandbox/v1/sandbox.js";
 import { GrpcSandboxTransport } from "./grpc-transport.js";
 import { statusDetailsMeta } from "./test/status-details.js";
@@ -211,5 +212,81 @@ describe("listFileSystemSnapshots request", () => {
     await transport.listFileSystemSnapshots({});
 
     expect(list.mock.calls[0]?.[0]).toMatchObject({ pageToken: "", sourceSandboxId: "" });
+  });
+});
+
+describe("purge request", () => {
+  function spyOnPurge(response = PurgeSandboxesResponse.create()) {
+    const transport = new GrpcSandboxTransport({ apiKey: "test", baseUrl: "http://127.0.0.1:1" });
+    const purge = vi.spyOn(transport.clients.client, "purgeSandboxes").mockImplementation(
+      () =>
+        ({
+          response: Promise.resolve(response),
+        }) as unknown as ReturnType<typeof transport.clients.client.purgeSandboxes>,
+    );
+    return { purge, transport };
+  }
+
+  it("sends tags and dryRun with no request ID", async () => {
+    const { purge, transport } = spyOnPurge();
+
+    await transport.purge({ dryRun: true, tags: ["team-a", "run-1"], timeoutMs: 500 });
+
+    expect(purge.mock.calls[0]?.[0]).toEqual({
+      dryRun: true,
+      purgeAll: false,
+      requestId: "",
+      tags: ["team-a", "run-1"],
+    });
+    expect(purge.mock.calls[0]?.[1]).toEqual({ timeout: 500 });
+  });
+
+  it("sends purgeAll with no tags and no request ID", async () => {
+    const { purge, transport } = spyOnPurge();
+
+    await transport.purge({ purgeAll: true });
+
+    expect(purge.mock.calls[0]?.[0]).toEqual({
+      dryRun: false,
+      purgeAll: true,
+      requestId: "",
+      tags: [],
+    });
+  });
+
+  it("maps the response to a PurgeResult", async () => {
+    const { transport } = spyOnPurge(
+      PurgeSandboxesResponse.create({
+        failedSandboxIds: ["sbx-1", "sbx-2"],
+        purgeCount: 3,
+        retryableFailedSandboxIds: ["sbx-2"],
+      }),
+    );
+
+    await expect(transport.purge({ tags: ["team-a"] })).resolves.toEqual({
+      failedSandboxIds: ["sbx-1", "sbx-2"],
+      purgeCount: 3,
+      retryableFailedSandboxIds: ["sbx-2"],
+    });
+  });
+
+  it("does not retry a hinted UNAVAILABLE", async () => {
+    const transport = new GrpcSandboxTransport({ apiKey: "test", baseUrl: "http://127.0.0.1:1" });
+    const hinted = new RpcError(
+      "unavailable",
+      "UNAVAILABLE",
+      statusDetailsMeta({ retryInfos: [{ retryNanos: 1_000_000 }] }),
+    );
+    const purge = vi.spyOn(transport.clients.client, "purgeSandboxes").mockImplementation(
+      () =>
+        ({
+          response: Promise.reject(hinted),
+        }) as unknown as ReturnType<typeof transport.clients.client.purgeSandboxes>,
+    );
+
+    await expect(transport.purge({ tags: ["team-a"] })).rejects.toBeInstanceOf(
+      CWSandboxUnavailableError,
+    );
+    expect(purge).toHaveBeenCalledTimes(1);
   });
 });

@@ -249,6 +249,9 @@ export function createFakeTransport(
     async delete() {
       return undefined;
     },
+    async purge() {
+      return { failedSandboxIds: [], purgeCount: 0, retryableFailedSandboxIds: [] };
+    },
     async createFileSystemSnapshot() {
       return createFakeSnapshot("snapshot-1", { state: "creating" });
     },
