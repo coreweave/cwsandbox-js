@@ -27,6 +27,7 @@ const AUTO_BUDGET_MS = 1_000;
 const DIRECT_BUDGET_MS = 10_000;
 const CREDENTIAL_RPC_TIMEOUT_MS = 5_000;
 const RETRY_COOLDOWN_MS = 30_000;
+const UNSUPPORTED_COOLDOWN_MAX_MS = 600_000;
 const EXPIRY_SKEW_MS = 30_000;
 const MAX_IDLE_CHANNELS = 64;
 const MAX_SANDBOX_STATES = 2_048;
@@ -37,10 +38,10 @@ const FALLBACK_CODES = new Set([
   "FAILED_PRECONDITION",
   "RESOURCE_EXHAUSTED",
   "UNAVAILABLE",
-  "UNIMPLEMENTED",
 ]);
 
 class DirectDataPlaneUnavailable extends Error {}
+class DirectDataPlaneUnsupported extends DirectDataPlaneUnavailable {}
 class DirectDataPlanePermissionUnavailable extends Error {}
 
 interface CredentialBundle {
@@ -84,6 +85,12 @@ interface SandboxState {
   readonly credentials: Map<SandboxDataPermission, CredentialBundle>;
   readonly pendingCredentials: Map<SandboxDataPermission, Promise<CredentialBundle>>;
   retryAtMs: number;
+  /**
+   * Backoff for new credential requests after the API reports direct access
+   * unsupported. Cached credentials stay usable.
+   */
+  unsupportedCooldownMs: number;
+  unsupportedRetryAtMs: number;
 }
 
 type ChannelFactory = (bundle: CredentialBundle) => DirectChannel;
@@ -293,7 +300,12 @@ export class DirectDataPlane {
     while (true) {
       try {
         const bundle = await within(
-          this.ensureCredential(options.sandboxId, options.permission, state),
+          this.ensureCredential(
+            options.sandboxId,
+            options.permission,
+            state,
+            options.dataPlaneMode,
+          ),
           remainingMs(deadlineMs),
           options.signal,
           "Direct data-plane credential request timed out",
@@ -318,6 +330,9 @@ export class DirectDataPlane {
           retryDelayMs = Math.min(retryDelayMs * 2, 1_000);
           continue;
         }
+        if (error instanceof DirectDataPlaneUnsupported) {
+          throw error;
+        }
         if (isFallbackError(error)) {
           state.retryAtMs = Date.now() + RETRY_COOLDOWN_MS;
           throw new DirectDataPlaneUnavailable("direct endpoint is not currently available", {
@@ -333,6 +348,7 @@ export class DirectDataPlane {
     sandboxId: string,
     permission: SandboxDataPermission,
     state: SandboxState,
+    dataPlaneMode: DataPlaneMode,
   ): Promise<CredentialBundle> {
     const cached = state.credentials.get(permission);
     if (cached !== undefined && cached.expiresAtMs > Date.now() + EXPIRY_SKEW_MS) {
@@ -343,15 +359,37 @@ export class DirectDataPlane {
     if (pending !== undefined) {
       return pending;
     }
+    if (dataPlaneMode === "auto" && Date.now() < state.unsupportedRetryAtMs) {
+      return Promise.reject(
+        new DirectDataPlaneUnsupported("direct data-plane access is not supported"),
+      );
+    }
 
-    const issue = this.issueCredential(sandboxId, permission).then(async (bundle) => {
-      const replaced = state.credentials.get(permission);
-      state.credentials.set(permission, bundle);
-      if (replaced !== undefined && replaced.cacheKey !== bundle.cacheKey) {
-        this.pool.discard(replaced.cacheKey);
-      }
-      return bundle;
-    });
+    const issue = this.issueCredential(sandboxId, permission).then(
+      async (bundle) => {
+        const replaced = state.credentials.get(permission);
+        state.credentials.set(permission, bundle);
+        state.unsupportedCooldownMs = 0;
+        if (replaced !== undefined && replaced.cacheKey !== bundle.cacheKey) {
+          this.pool.discard(replaced.cacheKey);
+        }
+        return bundle;
+      },
+      // Runs once per request, so callers sharing it grow the backoff once.
+      (error: unknown) => {
+        if (error instanceof RpcError && error.code === "UNIMPLEMENTED") {
+          state.unsupportedCooldownMs = Math.min(
+            Math.max(state.unsupportedCooldownMs * 2, RETRY_COOLDOWN_MS),
+            UNSUPPORTED_COOLDOWN_MAX_MS,
+          );
+          state.unsupportedRetryAtMs = Date.now() + state.unsupportedCooldownMs;
+          throw new DirectDataPlaneUnsupported("direct data-plane access is not supported", {
+            cause: error,
+          });
+        }
+        throw error;
+      },
+    );
     state.pendingCredentials.set(permission, issue);
     void issue
       .finally(() => {
@@ -400,7 +438,13 @@ export class DirectDataPlane {
   private stateFor(sandboxId: string): SandboxState {
     let state = this.states.get(sandboxId);
     if (state === undefined) {
-      state = { credentials: new Map(), pendingCredentials: new Map(), retryAtMs: 0 };
+      state = {
+        credentials: new Map(),
+        pendingCredentials: new Map(),
+        retryAtMs: 0,
+        unsupportedCooldownMs: 0,
+        unsupportedRetryAtMs: 0,
+      };
       this.states.set(sandboxId, state);
       this.trimStates();
     } else {
