@@ -733,14 +733,19 @@ before stop or delete.
 ### Volumes
 
 A Volume is org-level storage that outlives any sandbox and that several
-sandboxes can mount at once. `createVolume` provisions platform-managed storage
-by default; no bucket, credentials, or runner pin are needed. The `volumeId` is
-a name you choose (`^[a-z][a-z0-9-]{2,62}$`), unique in the organization, and it
-is how you refer to the Volume afterwards. Create returns in `validating`, so
-wait for `ready` before mounting.
+sandboxes can mount at once. `createVolume` takes a required `source`:
+`{ managed: {} }` provisions platform-managed storage (no bucket, credentials,
+or runner pin needed), and `{ pvc: { runnerId, namespace, claimName } }`
+registers an existing claim on one of your runners. The `volumeId` is a name
+you choose (`^[a-z][a-z0-9-]{2,62}$`), unique in the organization, and it is
+how you refer to the Volume afterwards. Create returns in `validating`, so wait
+for `ready` before mounting.
 
 ```ts
-await client.createVolume("team-data", { description: "Shared training data" });
+await client.createVolume("team-data", {
+  source: { managed: {} },
+  description: "Shared training data",
+});
 const volume = await client.waitUntilVolumeReady("team-data");
 console.log(volume.state, volume.locality, volume.source?.managed ? "managed" : "pvc");
 ```

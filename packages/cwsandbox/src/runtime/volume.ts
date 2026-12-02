@@ -26,7 +26,6 @@ import type {
   ListVolumesOptions,
   UpdateVolumeOptions,
   VolumeResult,
-  VolumeSource,
   WaitUntilVolumeReadyOptions,
 } from "../public/volume.js";
 import type { SandboxTransport } from "../transport.js";
@@ -45,17 +44,14 @@ export const DEFAULT_VOLUME_POLL_INTERVAL_MS = 2_000;
  */
 export const DEFAULT_VOLUME_READY_TIMEOUT_MS = 120_000;
 
-const MANAGED_SOURCE: VolumeSource = { managed: {} };
-
 export async function createVolumeRecord(
   transport: SandboxTransport,
   volumeId: string,
-  options: CreateVolumeOptions = {},
+  options: CreateVolumeOptions,
 ): Promise<VolumeResult> {
   validateVolumeId(volumeId);
   validateCreateVolumeOptions(options);
-  const { source, ...rest } = options;
-  return transport.createVolume({ ...rest, source: source ?? MANAGED_SOURCE, volumeId });
+  return transport.createVolume({ ...options, volumeId });
 }
 
 export async function getVolumeRecord(

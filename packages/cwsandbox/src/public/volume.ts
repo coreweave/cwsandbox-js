@@ -72,10 +72,10 @@ export interface VolumeResult {
 export interface CreateVolumeOptions extends RequestOptions {
   /**
    * Backing source: exactly one of `{ managed: {} }` or `{ pvc: { ... } }`.
-   * Omitted means `{ managed: {} }`. Setting both, or neither, is a type
-   * error on a literal and a `CWSandboxValidationError` at runtime.
+   * Required. Setting both, or neither, is a type error on a literal and a
+   * `CWSandboxValidationError` at runtime.
    */
-  readonly source?: VolumeSource;
+  readonly source: VolumeSource;
   /** Make every mount of the Volume read-only. Immutable after create. */
   readonly readOnly?: boolean;
   /** Human description; the only field an update can change. */

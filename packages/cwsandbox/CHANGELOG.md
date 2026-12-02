@@ -8,9 +8,9 @@ SPDX-PackageName: cwsandbox
 
 ## Unreleased
 
-- Add Volume management. `client.createVolume(volumeId, options)` creates
-  platform-managed storage by default, or registers an existing claim with
-  `source: { pvc: { ... } }`. `getVolume`, `listVolumes`, `updateVolume`,
+- Add Volume management. `client.createVolume(volumeId, { source })` creates
+  platform-managed storage with `source: { managed: {} }`, or registers an
+  existing claim with `source: { pvc: { ... } }`. `getVolume`, `listVolumes`, `updateVolume`,
   `validateVolume`, `deleteVolume`, and `waitUntilVolumeReady` round it out.
   `VolumeResult.source` is `{ pvc }` or `{ managed }`, mirroring the API. New errors:
   `CWSandboxVolumeInUseError` (reason `CWSANDBOX_VOLUME_IN_USE`) and

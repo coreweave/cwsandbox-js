@@ -28,8 +28,7 @@ describe("volume validation", () => {
     );
   });
 
-  it("accepts an omitted, managed, or complete pvc source", () => {
-    expect(() => validateCreateVolumeOptions({})).not.toThrow();
+  it("accepts a managed or complete pvc source", () => {
     expect(() => validateCreateVolumeOptions({ source: { managed: {} } })).not.toThrow();
     expect(() => validateCreateVolumeOptions({ source: pvc })).not.toThrow();
     expect(() =>
@@ -38,6 +37,7 @@ describe("volume validation", () => {
   });
 
   it.each([
+    [{}, /source is required/],
     [{ source: {} }, /exactly one of pvc or managed/],
     [{ source: { pvc: claim, managed: {} } }, /exactly one of pvc or managed/],
     [{ source: "managed" }, /source must be an object/],
@@ -48,10 +48,10 @@ describe("volume validation", () => {
     [{ source: { pvc: { ...claim, subPath: "/abs" } } }, /subPath/],
     [{ source: { pvc: { ...claim, subPath: "a/../b" } } }, /subPath/],
     [{ source: { pvc: { ...claim, subPath: "" } } }, /subPath/],
-    [{ readOnly: "yes" }, /readOnly/],
-    [{ description: 1 }, /description/],
-    [{ requestId: " " }, /requestId/],
-    [{ timeoutMs: -1 }, /timeoutMs/],
+    [{ source: { managed: {} }, readOnly: "yes" }, /readOnly/],
+    [{ source: { managed: {} }, description: 1 }, /description/],
+    [{ source: { managed: {} }, requestId: " " }, /requestId/],
+    [{ source: { managed: {} }, timeoutMs: -1 }, /timeoutMs/],
   ])("rejects create options %j", (options, message) => {
     expect(() => validateCreateVolumeOptions(options as unknown as CreateVolumeOptions)).toThrow(
       message,

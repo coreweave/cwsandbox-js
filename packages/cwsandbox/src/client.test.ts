@@ -947,7 +947,7 @@ describe("SandboxClient", () => {
   });
 
   describe("volumes", () => {
-    it("creates a managed volume by default and forwards the options", async () => {
+    it("creates a managed volume and forwards the options", async () => {
       let createRequest: Parameters<SandboxTransport["createVolume"]>[0] | undefined;
       const transport: SandboxTransport = {
         ...createFakeTransport(),
@@ -961,6 +961,7 @@ describe("SandboxClient", () => {
       };
 
       const volume = await createClient(transport).createVolume("team-data", {
+        source: { managed: {} },
         description: "shared",
         readOnly: true,
         requestId: "req-1",
@@ -1008,7 +1009,9 @@ describe("SandboxClient", () => {
       };
       const client = createClient(transport);
 
-      await expect(client.createVolume("")).rejects.toBeInstanceOf(CWSandboxValidationError);
+      await expect(client.createVolume("", { source: { managed: {} } })).rejects.toBeInstanceOf(
+        CWSandboxValidationError,
+      );
       await expect(
         client.createVolume("x", { source: { pvc: {} } as never }),
       ).rejects.toBeInstanceOf(CWSandboxValidationError);

@@ -74,9 +74,10 @@ export function validateVolumeSource(source: VolumeSource): void {
 
 export function validateCreateVolumeOptions(options: CreateVolumeOptions): void {
   validateRequestOptions(options);
-  if (options.source !== undefined) {
-    validateVolumeSource(options.source);
+  if (options.source === undefined) {
+    throw new CWSandboxValidationError("source is required: { managed: {} } or { pvc: { ... } }.");
   }
+  validateVolumeSource(options.source);
   if (options.readOnly !== undefined && typeof options.readOnly !== "boolean") {
     throw new CWSandboxValidationError("readOnly must be a boolean.");
   }

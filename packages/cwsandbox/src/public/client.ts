@@ -134,12 +134,13 @@ export interface SandboxClient {
   /**
    * Create a Volume that sandboxes mount with `volumes: [{ volumeId, ... }]`.
    * Returns at once in `validating`; call `waitUntilVolumeReady` before
-   * mounting. The source defaults to platform-managed storage.
+   * mounting. `options.source` picks platform-managed storage or an existing
+   * claim on one of your runners.
    *
    * @param volumeId Caller-chosen, org-unique name (`^[a-z][a-z0-9-]{2,62}$`,
    *   checked by the backend). It is how the Volume is referenced afterwards.
    */
-  createVolume(volumeId: string, options?: CreateVolumeOptions): Promise<VolumeResult>;
+  createVolume(volumeId: string, options: CreateVolumeOptions): Promise<VolumeResult>;
   getVolume(volumeId: string, options?: RequestOptions): Promise<VolumeResult>;
   /** Lists every page. */
   listVolumes(options?: ListVolumesOptions): Promise<readonly VolumeResult[]>;

@@ -859,7 +859,13 @@ test("public API types", async () => {
   >();
   expectTypeOf(sandbox.networkConfigId).toEqualTypeOf<string | undefined>();
 
-  expectTypeOf(client.createVolume("team-data")).toEqualTypeOf<Promise<VolumeResult>>();
+  expectTypeOf(client.createVolume("team-data", { source: { managed: {} } })).toEqualTypeOf<
+    Promise<VolumeResult>
+  >();
+  // @ts-expect-error source is required
+  void client.createVolume("team-data");
+  // @ts-expect-error source is required
+  void client.createVolume("team-data", { description: "shared" });
   expectTypeOf(
     client.createVolume("claim-data", {
       source: { pvc: { runnerId: "r", namespace: "ns", claimName: "c" } },

@@ -6,7 +6,7 @@
  * Volumes — create a managed Volume, share it between two sandboxes, delete it.
  *
  * Demonstrates:
- * - client.createVolume with the default managed source, and the pvc shape
+ * - client.createVolume with a managed source, and the pvc shape
  * - client.waitUntilVolumeReady before mounting
  * - mounting with `volumes: [{ name, volumeId, mountPath }]`; `name` is the
  *   sandbox-local alias, `volumeId` is the Volume
@@ -27,11 +27,14 @@ async function main(): Promise<void> {
   const client = createSandboxClientFromEnv();
   const volumeId = process.env.VOLUME_ID ?? `example-volume-${Date.now() % 100_000}`;
 
-  // Managed storage is the default source. To register an existing claim on
-  // one of your runners instead, pass
+  // `source` is required. To register an existing claim on one of your
+  // runners instead, pass
   //   { source: { pvc: { runnerId: "[RUNNER-ID]", namespace: "ml", claimName: "data" } } }
   // and pin sandboxes to that runner with `runnerIds: ["[RUNNER-ID]"]`.
-  await client.createVolume(volumeId, { description: "example shared data" });
+  await client.createVolume(volumeId, {
+    source: { managed: {} },
+    description: "example shared data",
+  });
   const volume = await client.waitUntilVolumeReady(volumeId);
   console.log(`Volume ${volume.volumeId} is ${volume.state} (${volume.locality})`);
 

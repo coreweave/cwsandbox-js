@@ -205,11 +205,12 @@ describe("SandboxTransport contract", () => {
     expect(expectSingle(calls.startFromTemplate)).toMatchObject({ networkConfigId: "agent-net" });
   });
 
-  it("routes Volume operations with the managed source as the default", async () => {
+  it("routes Volume operations", async () => {
     const { calls, transport, fileAdapter } = createContractTransport();
     const client = new SandboxClient({ fileAdapter, transport });
 
     await client.createVolume("team-data", {
+      source: { managed: {} },
       description: "shared",
       requestId: "req-v",
       timeoutMs: 7,

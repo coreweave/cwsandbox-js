@@ -402,10 +402,7 @@ export class SandboxClient implements SandboxClientInterface {
     await deleteNetworkConfigRecord(this.transport, networkConfigId, options);
   }
 
-  public async createVolume(
-    volumeId: string,
-    options: CreateVolumeOptions = {},
-  ): Promise<VolumeResult> {
+  public async createVolume(volumeId: string, options: CreateVolumeOptions): Promise<VolumeResult> {
     return createVolumeRecord(this.transport, volumeId, options);
   }
 
