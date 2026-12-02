@@ -60,10 +60,19 @@ import type {
 } from "../../public/sandbox.js";
 import type { SecretInput, Secrets } from "../../public/secrets.js";
 import type {
+  VolumeLocality as SdkVolumeLocality,
+  VolumeResult,
+  VolumeSource,
+  VolumeState as SdkVolumeState,
+} from "../../public/volume.js";
+import type {
   CreateNetworkConfigRequest,
+  CreateVolumeRequest,
   ExecRequest,
   GetBuildLogsResult,
+  ListVolumesRequest,
   UpdateNetworkConfigRequest,
+  UpdateVolumeRequest,
   StartSandboxFromFileRequest,
   StartSandboxFromTemplateRequest,
   StartSandboxRequest,
@@ -122,6 +131,15 @@ import {
   type Sandbox as ProtoSandboxMessage,
   type ServiceStatus as ProtoServiceStatus,
 } from "./generated/coreweave/sandbox/v1/sandbox.js";
+import {
+  CreateVolumeRequest as ProtoCreateVolumeRequest,
+  ListVolumesRequest as ProtoListVolumesRequest,
+  UpdateVolumeRequest as ProtoUpdateVolumeRequest,
+  Volume as ProtoVolume,
+  VolumeLocality as ProtoVolumeLocality,
+  VolumeSpec as ProtoVolumeSpec,
+  VolumeState as ProtoVolumeState,
+} from "./generated/coreweave/sandbox/v1/volume.js";
 import type { Timestamp as ProtoTimestamp } from "./generated/google/protobuf/timestamp.js";
 
 const textDecoder = new TextDecoder();
@@ -1664,4 +1682,130 @@ function toByteCount(value: string, fallback: Uint8Array): number {
   }
 
   return parsed === 0 && fallback.byteLength > 0 ? fallback.byteLength : parsed;
+}
+
+const VOLUME_STATE_TO_PROTO: Readonly<Record<SdkVolumeState, ProtoVolumeState>> = {
+  unspecified: ProtoVolumeState.UNSPECIFIED,
+  validating: ProtoVolumeState.VALIDATING,
+  ready: ProtoVolumeState.READY,
+  error: ProtoVolumeState.ERROR,
+  deleting: ProtoVolumeState.DELETING,
+};
+
+const VOLUME_STATE_FROM_PROTO: Readonly<Record<ProtoVolumeState, SdkVolumeState>> = {
+  [ProtoVolumeState.UNSPECIFIED]: "unspecified",
+  [ProtoVolumeState.VALIDATING]: "validating",
+  [ProtoVolumeState.READY]: "ready",
+  [ProtoVolumeState.ERROR]: "error",
+  [ProtoVolumeState.DELETING]: "deleting",
+};
+
+const VOLUME_LOCALITY_FROM_PROTO: Readonly<Record<ProtoVolumeLocality, SdkVolumeLocality>> = {
+  [ProtoVolumeLocality.UNSPECIFIED]: "unspecified",
+  [ProtoVolumeLocality.CLUSTER_LOCAL]: "clusterLocal",
+  [ProtoVolumeLocality.GLOBAL]: "global",
+};
+
+function toProtoVolumeSource(source: VolumeSource): ProtoVolumeSpec["source"] {
+  if (source.pvc !== undefined) {
+    return {
+      oneofKind: "pvc",
+      pvc: {
+        claimName: source.pvc.claimName,
+        namespace: source.pvc.namespace,
+        runnerId: source.pvc.runnerId,
+        subPath: source.pvc.subPath ?? "",
+      },
+    };
+  }
+  return { oneofKind: "managed", managed: {} };
+}
+
+export function toProtoCreateVolumeRequest(request: CreateVolumeRequest): ProtoCreateVolumeRequest {
+  return ProtoCreateVolumeRequest.create({
+    volume: ProtoVolume.create({
+      volumeId: request.volumeId,
+      spec: ProtoVolumeSpec.create({
+        source: toProtoVolumeSource(request.source),
+        readOnly: request.readOnly === true,
+        description: request.description ?? "",
+      }),
+    }),
+    requestId: request.requestId ?? randomUUID(),
+  });
+}
+
+export function toProtoListVolumesRequest(request: ListVolumesRequest): ProtoListVolumesRequest {
+  return ProtoListVolumesRequest.create({
+    ...(request.pageToken === undefined ? {} : { pageToken: request.pageToken }),
+    ...(request.runnerIds === undefined ? {} : { runnerIds: [...request.runnerIds] }),
+    ...(request.states === undefined
+      ? {}
+      : { states: request.states.map((state) => VOLUME_STATE_TO_PROTO[state]) }),
+  });
+}
+
+/** Only `spec.description` is mutable; the mask says so explicitly. */
+export function toProtoUpdateVolumeRequest(request: UpdateVolumeRequest): ProtoUpdateVolumeRequest {
+  return ProtoUpdateVolumeRequest.create({
+    volumeId: request.volumeId,
+    volume: ProtoVolume.create({
+      volumeId: request.volumeId,
+      spec: ProtoVolumeSpec.create({ description: request.description }),
+    }),
+    updateMask: { paths: ["spec.description"] },
+  });
+}
+
+function toSdkVolumeSource(spec: ProtoVolumeSpec | undefined): VolumeSource | undefined {
+  const source = spec?.source;
+  if (source === undefined) {
+    return undefined;
+  }
+  switch (source.oneofKind) {
+    case "pvc":
+      return {
+        pvc: {
+          runnerId: source.pvc.runnerId,
+          namespace: source.pvc.namespace,
+          claimName: source.pvc.claimName,
+          ...(source.pvc.subPath === "" ? {} : { subPath: source.pvc.subPath }),
+        },
+      };
+    case "managed":
+      return { managed: {} };
+    default:
+      return undefined;
+  }
+}
+
+export function toSdkVolume(volume: ProtoVolume): VolumeResult {
+  const spec = volume.spec;
+  const status = volume.status;
+  const source = toSdkVolumeSource(spec);
+  const createdAt = toDate(status?.createTime);
+  const updatedAt = toDate(status?.updateTime);
+  const lastValidatedAt = toDate(status?.lastValidatedTime);
+
+  return {
+    volumeId: volume.volumeId,
+    ...(source === undefined ? {} : { source }),
+    readOnly: spec?.readOnly === true,
+    description: spec?.description ?? "",
+    state: VOLUME_STATE_FROM_PROTO[status?.state ?? ProtoVolumeState.UNSPECIFIED] ?? "unspecified",
+    ...(status?.stateReason === undefined || status.stateReason === ""
+      ? {}
+      : { stateReason: status.stateReason }),
+    locality:
+      VOLUME_LOCALITY_FROM_PROTO[status?.locality ?? ProtoVolumeLocality.UNSPECIFIED] ??
+      "unspecified",
+    accessModes: [...(status?.accessModes ?? [])],
+    ...(status?.capacity === undefined || status.capacity === ""
+      ? {}
+      : { capacity: status.capacity }),
+    attachedSandboxCount: status?.attachedSandboxCount ?? 0,
+    ...(createdAt === undefined ? {} : { createdAt }),
+    ...(updatedAt === undefined ? {} : { updatedAt }),
+    ...(lastValidatedAt === undefined ? {} : { lastValidatedAt }),
+  };
 }

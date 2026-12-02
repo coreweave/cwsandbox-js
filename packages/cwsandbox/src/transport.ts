@@ -19,6 +19,7 @@ import type {
   PurgeResult,
   StartSandboxResult,
 } from "./public/sandbox.js";
+import type { VolumeResult } from "./public/volume.js";
 import type {
   CreateFileSystemSnapshotRequest,
   CreateNetworkConfigRequest,
@@ -44,6 +45,13 @@ import type {
   StopSandboxAlreadyGone,
   StopSandboxRequest,
   UpdateNetworkConfigRequest,
+  CreateVolumeRequest,
+  DeleteVolumeRequest,
+  GetVolumeRequest,
+  ListVolumesRequest,
+  ListVolumesResult,
+  UpdateVolumeRequest,
+  ValidateVolumeRequest,
 } from "./transport/types.js";
 
 export interface SandboxTransport {
@@ -68,6 +76,12 @@ export interface SandboxTransport {
   listNetworkConfigs(request: ListNetworkConfigsRequest): Promise<ListNetworkConfigsResult>;
   updateNetworkConfig(request: UpdateNetworkConfigRequest): Promise<NetworkConfigResult>;
   deleteNetworkConfig(request: DeleteNetworkConfigRequest): Promise<void>;
+  createVolume(request: CreateVolumeRequest): Promise<VolumeResult>;
+  getVolume(request: GetVolumeRequest): Promise<VolumeResult>;
+  listVolumes(request: ListVolumesRequest): Promise<ListVolumesResult>;
+  updateVolume(request: UpdateVolumeRequest): Promise<VolumeResult>;
+  deleteVolume(request: DeleteVolumeRequest): Promise<void>;
+  validateVolume(request: ValidateVolumeRequest): Promise<VolumeResult>;
   exec(request: ExecRequest): Promise<ProcessResult>;
   startCommand(request: StartCommandRequest & { readonly stdin?: false }): Promise<CommandProcess>;
   startCommand(

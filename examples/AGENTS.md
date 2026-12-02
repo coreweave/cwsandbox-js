@@ -34,6 +34,7 @@ SDK patterns; use `weave/` / `tanstack/` for integrations with extra dependencie
 | `sdk/delete-sandboxes.ts`       | `async function main()` | delete / missingOk                  |
 | `sdk/cleanup-by-tag.ts`         | CLI flags               | tag cleanup                         |
 | `sdk/cleanup-old-sandboxes.ts`  | CLI flags               | age cleanup                         |
+| `sdk/volumes.ts`                | `async function main()` | Volume create / mount / delete      |
 | `sdk/list-stopped-sandboxes.ts` | CLI flags               | showTerminated                      |
 | `sdk/multiple-sandboxes.ts`     | `async function main()` | parallel sandboxes                  |
 | `sdk/parallel-batch-job.ts`     | `async function main()` | batch jobs                          |

@@ -18,6 +18,7 @@ import {
   createFakeFileAdapter,
   createFakeNetworkConfig,
   createFakeSnapshot,
+  createFakeVolume,
   createLogStream,
   createProcessResult,
   createTerminalSession,
@@ -45,6 +46,12 @@ import type {
   StopSandboxRequest,
   StreamLogsRequest,
   UpdateNetworkConfigRequest,
+  CreateVolumeRequest,
+  DeleteVolumeRequest,
+  GetVolumeRequest,
+  ListVolumesRequest,
+  UpdateVolumeRequest,
+  ValidateVolumeRequest,
 } from "./transport/types.js";
 
 interface AdapterCalls {
@@ -59,6 +66,12 @@ interface TransportCalls {
   readonly getNetworkConfig: GetNetworkConfigRequest[];
   readonly listNetworkConfigs: ListNetworkConfigsRequest[];
   readonly updateNetworkConfig: UpdateNetworkConfigRequest[];
+  readonly createVolume: CreateVolumeRequest[];
+  readonly deleteVolume: DeleteVolumeRequest[];
+  readonly getVolume: GetVolumeRequest[];
+  readonly listVolumes: ListVolumesRequest[];
+  readonly updateVolume: UpdateVolumeRequest[];
+  readonly validateVolume: ValidateVolumeRequest[];
   readonly exec: ExecRequest[];
   readonly get: GetSandboxRequest[];
   readonly getBuildLogs: GetBuildLogsRequest[];
@@ -192,6 +205,58 @@ describe("SandboxTransport contract", () => {
     expect(expectSingle(calls.startFromTemplate)).toMatchObject({ networkConfigId: "agent-net" });
   });
 
+  it("routes Volume operations", async () => {
+    const { calls, transport, fileAdapter } = createContractTransport();
+    const client = new SandboxClient({ fileAdapter, transport });
+
+    await client.createVolume("team-data", {
+      source: { managed: {} },
+      description: "shared",
+      requestId: "req-v",
+      timeoutMs: 7,
+    });
+    await client.createVolume("claim-data", {
+      source: { pvc: { runnerId: "runner-1", namespace: "ml", claimName: "data" } },
+      readOnly: true,
+    });
+    await client.getVolume("team-data");
+    await client.listVolumes({ states: ["ready"], runnerIds: ["runner-1"] });
+    await client.updateVolume("team-data", { description: "renamed" });
+    await client.validateVolume("team-data");
+    await client.waitUntilVolumeReady("team-data");
+    await client.deleteVolume("team-data", { missingOk: true, force: true });
+
+    expect(calls.createVolume).toEqual([
+      {
+        description: "shared",
+        requestId: "req-v",
+        source: { managed: {} },
+        timeoutMs: 7,
+        volumeId: "team-data",
+      },
+      {
+        readOnly: true,
+        source: { pvc: { runnerId: "runner-1", namespace: "ml", claimName: "data" } },
+        volumeId: "claim-data",
+      },
+    ]);
+    expect(calls.getVolume.map((request) => request.volumeId)).toEqual(["team-data", "team-data"]);
+    expect(expectSingle(calls.listVolumes)).toMatchObject({
+      runnerIds: ["runner-1"],
+      states: ["ready"],
+    });
+    expect(expectSingle(calls.updateVolume)).toEqual({
+      description: "renamed",
+      volumeId: "team-data",
+    });
+    expect(expectSingle(calls.validateVolume)).toMatchObject({ volumeId: "team-data" });
+    expect(expectSingle(calls.deleteVolume)).toEqual({
+      allowMissing: true,
+      force: true,
+      volumeId: "team-data",
+    });
+  });
+
   it("routes runFromFile through startFromFile with raw file bytes", async () => {
     const { calls, transport, fileAdapter } = createContractTransport();
     const client = new SandboxClient({ fileAdapter, transport });
@@ -293,6 +358,12 @@ function createContractTransport(): {
     createNetworkConfig: [],
     delete: [],
     deleteNetworkConfig: [],
+    createVolume: [],
+    deleteVolume: [],
+    getVolume: [],
+    listVolumes: [],
+    updateVolume: [],
+    validateVolume: [],
     getNetworkConfig: [],
     listNetworkConfigs: [],
     updateNetworkConfig: [],
@@ -359,6 +430,29 @@ function createContractTransport(): {
       },
       async deleteNetworkConfig(request) {
         calls.deleteNetworkConfig.push(request);
+      },
+      async createVolume(request) {
+        calls.createVolume.push(request);
+        return createFakeVolume(request.volumeId, { state: "validating" });
+      },
+      async getVolume(request) {
+        calls.getVolume.push(request);
+        return createFakeVolume(request.volumeId);
+      },
+      async listVolumes(request) {
+        calls.listVolumes.push(request);
+        return { volumes: [createFakeVolume("vol-listed")] };
+      },
+      async updateVolume(request) {
+        calls.updateVolume.push(request);
+        return createFakeVolume(request.volumeId, { description: request.description });
+      },
+      async deleteVolume(request) {
+        calls.deleteVolume.push(request);
+      },
+      async validateVolume(request) {
+        calls.validateVolume.push(request);
+        return createFakeVolume(request.volumeId);
       },
       async exec(request): Promise<ProcessResult> {
         calls.exec.push(request);

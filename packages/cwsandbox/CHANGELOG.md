@@ -8,6 +8,16 @@ SPDX-PackageName: cwsandbox
 
 ## Unreleased
 
+- Add Volume management. `client.createVolume(volumeId, { source })` creates
+  platform-managed storage with `source: { managed: {} }`, or registers an
+  existing claim with `source: { pvc: { ... } }`. `getVolume`, `listVolumes`, `updateVolume`,
+  `validateVolume`, `deleteVolume`, and `waitUntilVolumeReady` round it out.
+  `VolumeResult.source` is `{ pvc }` or `{ managed }`, mirroring the API. New errors:
+  `CWSandboxVolumeInUseError` (reason `CWSANDBOX_VOLUME_IN_USE`) and
+  `CWSandboxVolumeQuotaExceededError` (reason `CWSANDBOX_VOLUME_QUOTA_EXCEEDED`);
+  `CWSANDBOX_VOLUME_NOT_FOUND` maps to `CWSandboxNotFoundError`. Mounting via
+  `volumes: [{ name, volumeId, mountPath }]` is unchanged. Matches the Python
+  SDK's `Volume.create(source=...)`.
 - Add sandbox display names. `create`, `run`, `runFromTemplate`, `runFromFile`,
   and the `withSandbox*` helpers accept `displayName`; handles, `get()`, and
   list results read it back. `get()` and `fromId()` accept the name of an

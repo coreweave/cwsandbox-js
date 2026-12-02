@@ -20,6 +20,7 @@ import type {
   PurgeResult,
   StartSandboxResult,
 } from "../../public/sandbox.js";
+import type { VolumeResult } from "../../public/volume.js";
 import type { SandboxTransport } from "../../transport.js";
 import type {
   CreateFileSystemSnapshotRequest,
@@ -46,6 +47,13 @@ import type {
   StopSandboxRequest,
   StreamLogsRequest,
   UpdateNetworkConfigRequest,
+  CreateVolumeRequest,
+  DeleteVolumeRequest,
+  GetVolumeRequest,
+  ListVolumesRequest,
+  ListVolumesResult,
+  UpdateVolumeRequest,
+  ValidateVolumeRequest,
 } from "../../transport/types.js";
 import { createGrpcClients, type GrpcClients, type GrpcMetadata } from "./channel.js";
 import { startGrpcCommand } from "./command-stream.js";
@@ -65,6 +73,11 @@ import {
   PurgeSandboxesRequest as ProtoPurgeSandboxesRequest,
   SandboxDataPermission,
 } from "./generated/coreweave/sandbox/v1/sandbox.js";
+import {
+  DeleteVolumeRequest as ProtoDeleteVolumeRequest,
+  GetVolumeRequest as ProtoGetVolumeRequest,
+  ValidateVolumeRequest as ProtoValidateVolumeRequest,
+} from "./generated/coreweave/sandbox/v1/volume.js";
 import { startGrpcLogStream } from "./log-stream.js";
 import {
   toProtoCreateFromFileRequest,
@@ -75,12 +88,16 @@ import {
   toProtoExecRequest,
   toProtoListSandboxesRequest,
   toProtoUpdateNetworkConfigRequest,
+  toProtoCreateVolumeRequest,
+  toProtoListVolumesRequest,
+  toProtoUpdateVolumeRequest,
   toSdkBuildLogs,
   toSdkFileSystemSnapshot,
   toSdkGetSandboxResult,
   toSdkListSandboxesResult,
   toSdkNetworkConfig,
   toSdkProcessResult,
+  toSdkVolume,
   toSdkStartSandboxResult,
 } from "./mappers.js";
 import { retryCreateCapacity } from "./retry-create-capacity.js";
@@ -100,11 +117,13 @@ export class GrpcSandboxTransport implements SandboxTransport {
   public readonly directDataPlane: DirectDataPlane;
   private readonly client: GrpcClients["client"];
   private readonly networkConfigClient: GrpcClients["networkConfigClient"];
+  private readonly volumeClient: GrpcClients["volumeClient"];
 
   public constructor(options: GrpcSandboxTransportOptions) {
     this.clients = createGrpcClients(options);
     this.client = this.clients.client;
     this.networkConfigClient = this.clients.networkConfigClient;
+    this.volumeClient = this.clients.volumeClient;
     this.directDataPlane = new DirectDataPlane(this.client);
   }
 
@@ -413,6 +432,85 @@ export class GrpcSandboxTransport implements SandboxTransport {
           toRpcOptions(request),
         ).response,
     );
+  }
+
+  public async createVolume(request: CreateVolumeRequest): Promise<VolumeResult> {
+    const response = await withGrpcErrorMapping(
+      "Create volume",
+      () =>
+        this.volumeClient.createVolume(toProtoCreateVolumeRequest(request), toRpcOptions(request))
+          .response,
+    );
+
+    return toSdkVolume(response);
+  }
+
+  public async getVolume(request: GetVolumeRequest): Promise<VolumeResult> {
+    const response = await withGrpcErrorMapping(
+      "Get volume",
+      () =>
+        this.volumeClient.getVolume(
+          ProtoGetVolumeRequest.create({ volumeId: request.volumeId }),
+          toRpcOptions(request),
+        ).response,
+    );
+
+    return toSdkVolume(response);
+  }
+
+  public async listVolumes(request: ListVolumesRequest): Promise<ListVolumesResult> {
+    const response = await withGrpcErrorMapping(
+      "List volumes",
+      () =>
+        this.volumeClient.listVolumes(toProtoListVolumesRequest(request), toRpcOptions(request))
+          .response,
+    );
+
+    return {
+      volumes: response.volumes.map(toSdkVolume),
+      ...(response.nextPageToken === undefined || response.nextPageToken === ""
+        ? {}
+        : { nextPageToken: response.nextPageToken }),
+    };
+  }
+
+  public async updateVolume(request: UpdateVolumeRequest): Promise<VolumeResult> {
+    const response = await withGrpcErrorMapping(
+      "Update volume",
+      () =>
+        this.volumeClient.updateVolume(toProtoUpdateVolumeRequest(request), toRpcOptions(request))
+          .response,
+    );
+
+    return toSdkVolume(response);
+  }
+
+  public async deleteVolume(request: DeleteVolumeRequest): Promise<void> {
+    await withGrpcErrorMapping(
+      "Delete volume",
+      () =>
+        this.volumeClient.deleteVolume(
+          ProtoDeleteVolumeRequest.create({
+            allowMissing: request.allowMissing === true,
+            force: request.force === true,
+            volumeId: request.volumeId,
+          }),
+          toRpcOptions(request),
+        ).response,
+    );
+  }
+
+  public async validateVolume(request: ValidateVolumeRequest): Promise<VolumeResult> {
+    const response = await withGrpcErrorMapping(
+      "Validate volume",
+      () =>
+        this.volumeClient.validateVolume(
+          ProtoValidateVolumeRequest.create({ volumeId: request.volumeId }),
+          toRpcOptions(request),
+        ).response,
+    );
+
+    return toSdkVolume(response);
   }
 
   public async exec(request: ExecRequest): Promise<ProcessResult> {

@@ -27,6 +27,7 @@ import {
   createClient,
   createFakeSnapshot,
   createFakeTransport,
+  createFakeVolume,
   createProcessResult,
   createTrackingTransport,
 } from "./test/helpers.js";
@@ -942,6 +943,230 @@ describe("SandboxClient", () => {
       await expect(createClient(transport).listSnapshots()).resolves.toHaveLength(2);
       expect(listRequests).toHaveLength(1);
       expect(listRequests[0]).not.toHaveProperty("sourceSandboxId");
+    });
+  });
+
+  describe("volumes", () => {
+    it("creates a managed volume and forwards the options", async () => {
+      let createRequest: Parameters<SandboxTransport["createVolume"]>[0] | undefined;
+      const transport: SandboxTransport = {
+        ...createFakeTransport(),
+        async createVolume(request) {
+          createRequest = request;
+          return createFakeVolume(request.volumeId, {
+            source: request.source,
+            state: "validating",
+          });
+        },
+      };
+
+      const volume = await createClient(transport).createVolume("team-data", {
+        source: { managed: {} },
+        description: "shared",
+        readOnly: true,
+        requestId: "req-1",
+        timeoutMs: 5_000,
+      });
+
+      expect(createRequest).toEqual({
+        description: "shared",
+        readOnly: true,
+        requestId: "req-1",
+        source: { managed: {} },
+        timeoutMs: 5_000,
+        volumeId: "team-data",
+      });
+      expect(volume.state).toBe("validating");
+      expect(volume.source).toEqual({ managed: {} });
+    });
+
+    it("creates a pvc volume with the given source", async () => {
+      let createRequest: Parameters<SandboxTransport["createVolume"]>[0] | undefined;
+      const transport: SandboxTransport = {
+        ...createFakeTransport(),
+        async createVolume(request) {
+          createRequest = request;
+          return createFakeVolume(request.volumeId, { source: request.source });
+        },
+      };
+      const source = {
+        pvc: { runnerId: "runner-1", namespace: "ml", claimName: "data", subPath: "datasets" },
+      } as const;
+
+      await createClient(transport).createVolume("claim-data", { source });
+
+      expect(createRequest).toEqual({ source, volumeId: "claim-data" });
+    });
+
+    it("rejects an empty volume id and a malformed source before any RPC", async () => {
+      let calls = 0;
+      const transport: SandboxTransport = {
+        ...createFakeTransport(),
+        async createVolume(request) {
+          calls += 1;
+          return createFakeVolume(request.volumeId);
+        },
+      };
+      const client = createClient(transport);
+
+      await expect(client.createVolume("", { source: { managed: {} } })).rejects.toBeInstanceOf(
+        CWSandboxValidationError,
+      );
+      await expect(
+        client.createVolume("x", { source: { pvc: {} } as never }),
+      ).rejects.toBeInstanceOf(CWSandboxValidationError);
+      expect(calls).toBe(0);
+    });
+
+    it("gets a volume with the default inspect timeout", async () => {
+      let getRequest: Parameters<SandboxTransport["getVolume"]>[0] | undefined;
+      const transport: SandboxTransport = {
+        ...createFakeTransport(),
+        async getVolume(request) {
+          getRequest = request;
+          return createFakeVolume(request.volumeId, { attachedSandboxCount: 3 });
+        },
+      };
+
+      const volume = await createClient(transport).getVolume("team-data");
+
+      expect(volume.attachedSandboxCount).toBe(3);
+      expect(getRequest?.volumeId).toBe("team-data");
+      // Per-attempt timeout is bounded by the transient-retry helper, not the whole budget.
+      expect(getRequest?.timeoutMs).toBeGreaterThan(0);
+      expect(getRequest?.timeoutMs).toBeLessThanOrEqual(DEFAULT_LIST_ALL_TIMEOUT_MS);
+    });
+
+    it("lists every page and forwards filters", async () => {
+      const listRequests: Parameters<SandboxTransport["listVolumes"]>[0][] = [];
+      const transport: SandboxTransport = {
+        ...createFakeTransport(),
+        async listVolumes(request) {
+          listRequests.push(request);
+          if (request.pageToken === undefined) {
+            return { volumes: [createFakeVolume("a")], nextPageToken: "page-2" };
+          }
+          return { volumes: [createFakeVolume("b")] };
+        },
+      };
+
+      const volumes = await createClient(transport).listVolumes({
+        runnerIds: ["runner-1"],
+        states: ["ready"],
+      });
+
+      expect(volumes.map((volume) => volume.volumeId)).toEqual(["a", "b"]);
+      expect(listRequests).toHaveLength(2);
+      expect(listRequests[0]).toMatchObject({ runnerIds: ["runner-1"], states: ["ready"] });
+      expect(listRequests[0]).not.toHaveProperty("pageToken");
+      expect(listRequests[1]).toMatchObject({ pageToken: "page-2", states: ["ready"] });
+    });
+
+    it("updates the description only", async () => {
+      let updateRequest: Parameters<SandboxTransport["updateVolume"]>[0] | undefined;
+      const transport: SandboxTransport = {
+        ...createFakeTransport(),
+        async updateVolume(request) {
+          updateRequest = request;
+          return createFakeVolume(request.volumeId, { description: request.description });
+        },
+      };
+
+      const volume = await createClient(transport).updateVolume("team-data", {
+        description: "renamed",
+      });
+
+      expect(updateRequest).toEqual({ description: "renamed", volumeId: "team-data" });
+      expect(volume.description).toBe("renamed");
+    });
+
+    it("deletes with missingOk swallowing not-found and sending allowMissing", async () => {
+      let deleteRequest: Parameters<SandboxTransport["deleteVolume"]>[0] | undefined;
+      const transport: SandboxTransport = {
+        ...createFakeTransport(),
+        async deleteVolume(request) {
+          deleteRequest = request;
+          throw new CWSandboxNotFoundError("Volume 'gone' not found.");
+        },
+      };
+      const client = createClient(transport);
+
+      await expect(client.deleteVolume("gone", { missingOk: true, force: true })).resolves.toBe(
+        undefined,
+      );
+      expect(deleteRequest).toEqual({ allowMissing: true, force: true, volumeId: "gone" });
+      await expect(client.deleteVolume("gone")).rejects.toBeInstanceOf(CWSandboxNotFoundError);
+    });
+
+    it("validates a volume", async () => {
+      let validateRequest: Parameters<SandboxTransport["validateVolume"]>[0] | undefined;
+      const transport: SandboxTransport = {
+        ...createFakeTransport(),
+        async validateVolume(request) {
+          validateRequest = request;
+          return createFakeVolume(request.volumeId, { lastValidatedAt: new Date(0) });
+        },
+      };
+
+      const volume = await createClient(transport).validateVolume("team-data");
+
+      expect(validateRequest).toMatchObject({ volumeId: "team-data" });
+      expect(volume.lastValidatedAt).toEqual(new Date(0));
+    });
+
+    it("waits until the volume is ready", async () => {
+      const states = ["validating", "validating", "ready"] as const;
+      let gets = 0;
+      const transport: SandboxTransport = {
+        ...createFakeTransport(),
+        async getVolume(request) {
+          const state = states[Math.min(gets, states.length - 1)] ?? "ready";
+          gets += 1;
+          return createFakeVolume(request.volumeId, { state });
+        },
+      };
+
+      const volume = await createClient(transport).waitUntilVolumeReady("team-data", {
+        pollIntervalMs: 1,
+      });
+
+      expect(volume.state).toBe("ready");
+      expect(gets).toBe(3);
+    });
+
+    it("fails fast when the volume reaches error, carrying the reason", async () => {
+      const transport: SandboxTransport = {
+        ...createFakeTransport(),
+        async getVolume(request) {
+          return createFakeVolume(request.volumeId, {
+            state: "error",
+            stateReason: "claim not found",
+          });
+        },
+      };
+
+      await expect(
+        createClient(transport).waitUntilVolumeReady("claim-data", { pollIntervalMs: 1 }),
+      ).rejects.toMatchObject({
+        constructor: CWSandboxTransportError,
+        message: expect.stringContaining("claim not found"),
+      });
+    });
+
+    it("times out while the volume is still validating", async () => {
+      const transport: SandboxTransport = {
+        ...createFakeTransport(),
+        async getVolume(request) {
+          return createFakeVolume(request.volumeId, { state: "validating" });
+        },
+      };
+
+      await expect(
+        createClient(transport).waitUntilVolumeReady("team-data", {
+          pollIntervalMs: 1,
+          timeoutMs: 20,
+        }),
+      ).rejects.toBeInstanceOf(CWSandboxTimeoutError);
     });
   });
 

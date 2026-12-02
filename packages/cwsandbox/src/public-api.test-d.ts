@@ -54,6 +54,11 @@ import {
   type TlsPassthroughEndpoint,
   type TlsPassthroughEndpointStatus,
   type NetworkConfigResult,
+  type ManagedVolumeSource,
+  type PvcVolumeSource,
+  type VolumeResult,
+  type VolumeSource,
+  type VolumeState,
   type NetworkConfigUnsupportedField,
   type NetworkConfigUpdateField,
   type NetworkOptions,
@@ -853,6 +858,58 @@ test("public API types", async () => {
     Promise<void>
   >();
   expectTypeOf(sandbox.networkConfigId).toEqualTypeOf<string | undefined>();
+
+  expectTypeOf(client.createVolume("team-data", { source: { managed: {} } })).toEqualTypeOf<
+    Promise<VolumeResult>
+  >();
+  // @ts-expect-error source is required
+  void client.createVolume("team-data");
+  // @ts-expect-error source is required
+  void client.createVolume("team-data", { description: "shared" });
+  expectTypeOf(
+    client.createVolume("claim-data", {
+      source: { pvc: { runnerId: "r", namespace: "ns", claimName: "c" } },
+      readOnly: true,
+    }),
+  ).toEqualTypeOf<Promise<VolumeResult>>();
+  expectTypeOf(client.getVolume("team-data")).toEqualTypeOf<Promise<VolumeResult>>();
+  expectTypeOf(client.listVolumes({ states: ["ready"] })).toEqualTypeOf<
+    Promise<readonly VolumeResult[]>
+  >();
+  expectTypeOf(client.updateVolume("team-data", { description: "d" })).toEqualTypeOf<
+    Promise<VolumeResult>
+  >();
+  expectTypeOf(client.deleteVolume("team-data", { missingOk: true })).toEqualTypeOf<
+    Promise<void>
+  >();
+  expectTypeOf(client.validateVolume("team-data")).toEqualTypeOf<Promise<VolumeResult>>();
+  expectTypeOf(client.waitUntilVolumeReady("team-data", { pollIntervalMs: 500 })).toEqualTypeOf<
+    Promise<VolumeResult>
+  >();
+  expectTypeOf<VolumeResult["source"]>().toEqualTypeOf<VolumeSource | undefined>();
+  expectTypeOf<ManagedVolumeSource>().toEqualTypeOf<Record<never, never>>();
+  const narrow = (source: VolumeSource): void => {
+    if ("pvc" in source) {
+      expectTypeOf(source.pvc).toEqualTypeOf<PvcVolumeSource>();
+    } else {
+      expectTypeOf(source.managed).toEqualTypeOf<ManagedVolumeSource>();
+    }
+    if (source.pvc) {
+      expectTypeOf(source.pvc.claimName).toEqualTypeOf<string>();
+    }
+  };
+  narrow({ managed: {} });
+  // @ts-expect-error a source sets pvc or managed, not both.
+  narrow({ pvc: { runnerId: "r", namespace: "ns", claimName: "c" }, managed: {} });
+  // @ts-expect-error a source must set one arm.
+  narrow({});
+  expectTypeOf<VolumeState>().toEqualTypeOf<
+    "unspecified" | "validating" | "ready" | "error" | "deleting"
+  >();
+  // @ts-expect-error updateVolume only changes the description.
+  client.updateVolume("team-data", { readOnly: true });
+  // @ts-expect-error a pvc source is wrapped in its arm.
+  client.createVolume("claim-data", { source: { runnerId: "r", namespace: "ns", claimName: "c" } });
   expectTypeOf(sandbox.updateNetwork({ denyIngress: true })).toEqualTypeOf<
     Promise<NetworkConfigResult>
   >();
