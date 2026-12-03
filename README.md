@@ -16,12 +16,12 @@ For contribution guidelines and CLA requirements, see
 
 ## Packages
 
-| Package                                                              | Status                            | Description                             |
-| -------------------------------------------------------------------- | --------------------------------- | --------------------------------------- |
+| Package                                                              | Status                                              | Description                             |
+| -------------------------------------------------------------------- | --------------------------------------------------- | --------------------------------------- |
 | [`@coreweave/cwsandbox`](./packages/cwsandbox)                       | published (1.1.0) <!-- x-release-please-version --> | Core TypeScript SDK (`/node`, `/wandb`) |
-| [`@coreweave/cwsandbox-tanstack`](./packages/cwsandbox-tanstack)     | private; publish deferred         | TanStack AI sandbox adapter             |
-| [`@coreweave/cwsandbox-computesdk`](./packages/cwsandbox-computesdk) | public metadata; publish deferred | ComputeSDK sandbox provider             |
-| Vercel AI adapter                                                    | planned                           | npm name deferred until scaffold        |
+| [`@coreweave/cwsandbox-tanstack`](./packages/cwsandbox-tanstack)     | private; publish deferred                           | TanStack AI sandbox adapter             |
+| [`@coreweave/cwsandbox-computesdk`](./packages/cwsandbox-computesdk) | public metadata; publish deferred                   | ComputeSDK sandbox provider             |
+| Vercel AI adapter                                                    | planned                                             | npm name deferred until scaffold        |
 
 Published packages are intended to move in **lockstep**. The unpublished adapters
 remain on their initial workspace versions until they are ready for their first npm
