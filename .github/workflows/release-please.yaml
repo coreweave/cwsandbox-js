@@ -9,6 +9,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+env:
+  TURBO_TELEMETRY_DISABLED: 1
+
 permissions:
   contents: read
 
