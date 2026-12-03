@@ -29,9 +29,11 @@ jobs:
     # stays read-only.
     permissions:
       contents: read
+    # release-please scopes its outputs by package path; only a root package
+    # gets the bare release_created / tag_name keys.
     outputs:
-      release_created: ${{ steps.release-please.outputs.release_created }}
-      tag_name: ${{ steps.release-please.outputs.tag_name }}
+      release_created: ${{ steps.release-please.outputs['packages/cwsandbox--release_created'] }}
+      tag_name: ${{ steps.release-please.outputs['packages/cwsandbox--tag_name'] }}
     steps:
       - name: Fetch release app credentials
         id: doppler
