@@ -74,17 +74,15 @@ jobs:
           ref: ${{ needs.release-please.outputs.tag_name }}
           persist-credentials: false
 
+      # pnpm publish hands off to npm, and trusted publishing needs npm 11.5+,
+      # which Node 26 ships with.
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22.18
+          node-version: 26
 
       - name: Enable Corepack
         run: corepack enable
-
-      # pnpm publish hands off to npm, and trusted publishing needs npm 11.5+.
-      - name: Update npm
-        run: npm install -g npm@11
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
