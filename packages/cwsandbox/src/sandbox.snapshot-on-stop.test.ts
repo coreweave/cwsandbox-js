@@ -32,8 +32,8 @@ interface Recorded {
 
 /**
  * Status checks return `statuses` in order, then the stop flips the sandbox
- * to terminated. A snapshot stop answers `snapshot-1` unless `stopError` is
- * set.
+ * to terminated. A snapshot stop answers `snapshot-1`. Stop RPCs throw
+ * `stopErrors` in order, then `stopError` if set.
  */
 function recording(
   options: {
@@ -41,6 +41,7 @@ function recording(
     readonly snapshotStates?: ("creating" | "ready" | "failed")[];
     readonly statuses?: SandboxStatus[];
     readonly stopError?: Error;
+    readonly stopErrors?: Error[];
   } = {},
 ): Recorded {
   const gets: GetSandboxRequest[] = [];
@@ -48,6 +49,7 @@ function recording(
   const stops: StopSandboxRequest[] = [];
   const statuses = [...(options.statuses ?? ["running"])];
   const snapshotStates = [...(options.snapshotStates ?? ["ready"])];
+  const stopErrors = [...(options.stopErrors ?? [])];
   let stopped = false;
   return {
     gets,
@@ -75,8 +77,9 @@ function recording(
       },
       async stop(request) {
         stops.push(request);
-        if (options.stopError !== undefined) {
-          throw options.stopError;
+        const stopError = stopErrors.shift() ?? options.stopError;
+        if (stopError !== undefined) {
+          throw stopError;
         }
         stopped = true;
         return request.snapshotVolumes === undefined
@@ -85,6 +88,12 @@ function recording(
       },
     },
   };
+}
+
+function deadlineExceeded(): CWSandboxTransportError {
+  return new CWSandboxTransportError("Stop sandbox failed: deadline exceeded", {
+    transportCode: "DEADLINE_EXCEEDED",
+  });
 }
 
 function invalidRequest(): CWSandboxTransportError {
@@ -260,7 +269,7 @@ describe("stop({ snapshotOnStop: true }) conflicts", () => {
     await expect(plain).resolves.toBeUndefined();
 
     expect(error).toBeInstanceOf(CWSandboxSnapshotOnStopConflictError);
-    expect((error as Error).message).toMatch(/plain stop\(\) already ran/);
+    expect((error as Error).message).toMatch(/plain stop\(\) already started/);
     expect(stops).toHaveLength(1);
     expect(stops[0]).not.toHaveProperty("snapshotVolumes");
   });
@@ -286,5 +295,98 @@ describe("stop({ snapshotOnStop: true }) conflicts", () => {
 
     await expect(sandbox.stop()).resolves.toBeUndefined();
     expect(stops).toEqual([]);
+  });
+});
+
+describe("stop() after a failed stop", () => {
+  it("stops the sandbox with a plain stop() after a snapshot stop finds no scratch volumes", async () => {
+    const { stops, transport } = recording({ scratchVolumeNames: [] });
+    const sandbox = await createClient(transport).run(["sleep"], WITH_SCRATCH);
+
+    await expect(sandbox.stop({ snapshotOnStop: true })).rejects.toBeInstanceOf(
+      CWSandboxSnapshotError,
+    );
+    await sandbox.stop();
+
+    expect(stops).toHaveLength(1);
+    expect(stops[0]).not.toHaveProperty("snapshotVolumes");
+    expect(sandbox.status).toBe("terminated");
+  });
+
+  it("stops the sandbox after the server refuses a snapshot stop that several callers joined", async () => {
+    const refusal = invalidRequest();
+    const { stops, transport } = recording({ stopErrors: [refusal] });
+    const sandbox = await createClient(transport).run(["sleep"], WITH_SCRATCH);
+
+    const results = await Promise.allSettled([
+      sandbox.stop({ snapshotOnStop: true }),
+      sandbox.stop({ snapshotOnStop: true }),
+    ]);
+    await sandbox.stop({ missingOk: true });
+
+    expect(results.map((result) => result.status)).toEqual(["rejected", "rejected"]);
+    expect(
+      results.map((result) => (result as PromiseRejectedResult).reason as unknown),
+    ).toMatchObject([{ cause: refusal }, { cause: refusal }]);
+    expect(stops).toHaveLength(2);
+    expect(stops[0]?.snapshotVolumes).toEqual(["workspace"]);
+    expect(stops[1]).not.toHaveProperty("snapshotVolumes");
+    expect(sandbox.status).toBe("terminated");
+  });
+
+  it("lets withSandbox clean up after the callback's snapshot stop was refused", async () => {
+    const { stops, transport } = recording({ scratchVolumeNames: [] });
+
+    const result = await createClient(transport).withSandbox(async (sandbox) => {
+      await sandbox.stop({ snapshotOnStop: true }).catch(() => undefined);
+      return "done";
+    }, WITH_SCRATCH);
+
+    expect(result).toBe("done");
+    expect(stops).toHaveLength(1);
+    expect(stops[0]).not.toHaveProperty("snapshotVolumes");
+  });
+
+  it("sends a snapshot stop again on the same handle after an ambiguous failure", async () => {
+    const { stops, transport } = recording({ stopErrors: [deadlineExceeded()] });
+    const sandbox = await createClient(transport).run(["sleep"], WITH_SCRATCH);
+
+    await expect(sandbox.stop({ requestId: "stop-1", snapshotOnStop: true })).rejects.toMatchObject(
+      { transportCode: "DEADLINE_EXCEEDED" },
+    );
+    await sandbox.stop({ requestId: "stop-1", snapshotOnStop: true });
+
+    expect(stops.map((stop) => [stop.requestId, stop.snapshotVolumes])).toEqual([
+      ["stop-1", ["workspace"]],
+      ["stop-1", ["workspace"]],
+    ]);
+    expect(sandbox.fileSystemSnapshotId).toBe("snapshot-1");
+  });
+
+  it("allows a snapshot stop after a plain stop failed before the server accepted it", async () => {
+    const { stops, transport } = recording({
+      stopErrors: [new CWSandboxTransportError("unavailable", { transportCode: "UNAVAILABLE" })],
+    });
+    const sandbox = await createClient(transport).run(["sleep"], WITH_SCRATCH);
+
+    await expect(sandbox.stop()).rejects.toBeInstanceOf(CWSandboxTransportError);
+    await sandbox.stop({ snapshotOnStop: true });
+
+    expect(stops).toHaveLength(2);
+    expect(stops[0]).not.toHaveProperty("snapshotVolumes");
+    expect(stops[1]?.snapshotVolumes).toEqual(["workspace"]);
+    expect(sandbox.fileSystemSnapshotId).toBe("snapshot-1");
+  });
+
+  it("keeps a failure that comes after the server accepted the stop", async () => {
+    const { stops, transport } = recording({ snapshotStates: ["failed"] });
+    const sandbox = await createClient(transport).run(["sleep"], WITH_SCRATCH);
+
+    const first = await sandbox.stop({ snapshotOnStop: true }).catch((caught: unknown) => caught);
+    const second = await sandbox.stop().catch((caught: unknown) => caught);
+
+    expect(first).toBeInstanceOf(CWSandboxSnapshotError);
+    expect(second).toBe(first);
+    expect(stops).toHaveLength(1);
   });
 });

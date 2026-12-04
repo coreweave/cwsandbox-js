@@ -151,6 +151,27 @@ describe("Sandbox.stop terminal wait", () => {
     expect(stopCalls).toBe(1);
   });
 
+  it("sends Stop again after a stop that failed before the server accepted it", async () => {
+    let stopCalls = 0;
+    const base = createFakeTransport();
+    const transport: SandboxTransport = {
+      ...base,
+      async stop(request) {
+        stopCalls += 1;
+        if (stopCalls === 1) {
+          throw new Error("connection reset");
+        }
+        await base.stop(request);
+      },
+    };
+    const sandbox = await createClient(transport).run(["echo", "hello"]);
+
+    await expect(sandbox.stop()).rejects.toThrow("connection reset");
+    await sandbox.stop();
+
+    expect(stopCalls).toBe(2);
+  });
+
   it("rejects only the aborted waiter while shared stop continues", async () => {
     let releaseWait: (() => void) | undefined;
     const gate = new Promise<void>((resolve) => {

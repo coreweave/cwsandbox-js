@@ -551,7 +551,7 @@ export interface StopOptions extends RequestOptions {
    * the ID from `sandbox.fileSystemSnapshotId`. Throws
    * `CWSandboxSnapshotOnStopConflictError` rather than stopping without a
    * snapshot when the sandbox is already stopping or stopped, or when a plain
-   * `stop()` already ran on this handle. Defaults to `false`.
+   * `stop()` on this handle is in flight or was accepted. Defaults to `false`.
    */
   readonly snapshotOnStop?: boolean;
   /**

@@ -92,6 +92,11 @@ const STOP_OPERATION = "Stop sandbox";
  */
 const SNAPSHOT_STOP_CLIENT_SLACK_MS = 35_000;
 
+/** Set once the server has accepted the shared stop (or the sandbox was already stopping). */
+interface StopAttempt {
+  accepted: boolean;
+}
+
 interface SandboxOptions {
   readonly dataPlaneMode?: DataPlaneMode;
   readonly fileAdapter: FileAdapter;
@@ -347,7 +352,19 @@ export class Sandbox implements PublicSandbox {
     if (this.stopPromise === undefined) {
       // First caller's lifecycle RPC options win; missingOk is applied per waiter below.
       this.stopSnapshotRequested = snapshotOnStop;
-      this.stopPromise = this.runSharedStop(options);
+      const attempt: StopAttempt = { accepted: false };
+      const shared = this.runSharedStop(options, attempt);
+      this.stopPromise = shared;
+      // A stop that fails before the server accepted it changed nothing, so
+      // drop it: a later stop() on this handle sends a new request. Once
+      // accepted, the outcome stays on the handle. Registered before any
+      // waiter, so it runs before a waiter's own rejection handling.
+      shared.catch(() => {
+        if (!attempt.accepted && this.stopPromise === shared) {
+          this.stopPromise = undefined;
+          this.stopSnapshotRequested = false;
+        }
+      });
     }
 
     try {
@@ -377,7 +394,7 @@ export class Sandbox implements PublicSandbox {
       if (this.stopSnapshotRequested) {
         return;
       }
-      throw this.snapshotOnStopConflict("a plain stop() already ran on this handle.");
+      throw this.snapshotOnStopConflict("a plain stop() already started on this handle.");
     }
     const status = this.metadata.status;
     if (status === "terminating") {
@@ -404,7 +421,7 @@ export class Sandbox implements PublicSandbox {
     });
   }
 
-  private async runSharedStop(options: StopOptions): Promise<void> {
+  private async runSharedStop(options: StopOptions, attempt: StopAttempt): Promise<void> {
     const snapshotOnStop = options.snapshotOnStop === true;
     // Do not forward a waiter's timeout or signal to either shared RPC:
     // one waiter giving up must not cancel the shared stop.
@@ -422,16 +439,21 @@ export class Sandbox implements PublicSandbox {
       await this.stopWithSnapshot(
         options,
         current.scratchVolumeNames ?? this.runtime.scratchVolumeNames ?? [],
+        attempt,
       );
     } else if (TERMINAL_STATUSES.has(status)) {
       return;
-    } else if (status !== "terminating") {
+    } else if (status === "terminating") {
+      // Already stopping: nothing left to send.
+      attempt.accepted = true;
+    } else {
       const outcome = await this.runtime.transport.stop({
         sandboxId: this.sandboxId,
         gracefulShutdownSeconds:
           options.gracefulShutdownSeconds ?? DEFAULT_GRACEFUL_SHUTDOWN_SECONDS,
         ...(options.missingOk === true ? { allowMissing: true } : {}),
       });
+      attempt.accepted = true;
       if (outcome !== undefined && "alreadyGone" in outcome) {
         // A retried stop found the sandbox gone: it is stopped, and polling for
         // a terminal status would only report it missing.
@@ -460,6 +482,7 @@ export class Sandbox implements PublicSandbox {
   private async stopWithSnapshot(
     options: StopOptions,
     scratchVolumeNames: readonly string[],
+    attempt: StopAttempt,
   ): Promise<void> {
     if (scratchVolumeNames.length === 0) {
       throw new CWSandboxSnapshotError(
@@ -507,6 +530,7 @@ export class Sandbox implements PublicSandbox {
       }
       return;
     }
+    attempt.accepted = true;
     this.snapshotOnStopId = snapshotId;
     if (options.waitForSnapshot !== false) {
       for (const id of snapshotIds) {

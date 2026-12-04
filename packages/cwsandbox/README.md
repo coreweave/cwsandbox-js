@@ -265,7 +265,9 @@ a server `RetryInfo` delay of at most 10s: up to 3 calls per step, so up to 6 ca
 about 48s of backoff before polling starts. These shared steps get no deadline, and a
 waiter's `timeoutMs` / `signal` still only bound that waiter. If a retried Stop finds the
 sandbox gone, it is already stopped: `stop()` resolves with `status` `terminated` and
-does not poll. If the shared stop operation still fails, that failure is cached on the
+does not poll. If the status check or the Stop RPC still fails, nothing was stopped, so
+the handle drops that attempt and a later `stop()` sends a new one. Once the server has
+accepted the Stop, a later failure (while polling for a terminal status) is cached on the
 handle; retry with a fresh handle from `client.fromId()` or use `delete()`.
 
 To watch an already-stopping sandbox without sending Stop:
@@ -781,14 +783,19 @@ console.log(sandbox.fileSystemSnapshotId);
   `requestId` are only valid with `snapshotOnStop: true`.
 - The Stop RPC is not retried, since a retry cannot tell whether the first
   attempt took the snapshot. Its deadline is 600s plus the grace period plus
-  35s. The handle keeps a failed stop and rethrows it, so after an ambiguous
-  failure reattempt with the same `requestId` from a new handle
-  (`client.fromId`). A new handle that already sees the sandbox stopping or
-  stopped refuses; find the snapshot with
-  `client.listSnapshots({ sourceSandboxId })` instead.
+  35s. A snapshot stop that fails before the server accepts it (no scratch
+  volumes, a refusal, a timeout or a lost connection) is not kept on the
+  handle, so a later `stop()` sends a new request. After an ambiguous failure,
+  look for the snapshot with `client.listSnapshots({ sourceSandboxId })`.
+  Repeating the snapshot stop on the same handle with the same `requestId`
+  also returns the original snapshot, as long as the handle has not seen the
+  sandbox stopping since (for example through `inspect()`). A new handle from
+  `client.fromId` sees it stopping and refuses. Once the server has accepted
+  the stop, the handle keeps the result and rethrows a later failure, such as
+  a FAILED snapshot.
 - It never stops a sandbox without the snapshot. If the sandbox is already
   stopping, stopped, or missing (even with `missingOk: true`), or a plain
-  `stop()` already ran on the handle, it throws
+  `stop()` on the handle is in flight or was accepted, it throws
   `CWSandboxSnapshotOnStopConflictError`, a `CWSandboxSnapshotError`. A plain
   `stop()` while a snapshot stop is in flight joins it.
 - A sandbox with no scratch volumes throws `CWSandboxSnapshotError` before any

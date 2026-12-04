@@ -361,7 +361,7 @@ export class CWSandboxSnapshotBucketMismatchError extends CWSandboxSnapshotError
 
 /**
  * `stop({ snapshotOnStop: true })` could not take the snapshot: the sandbox is
- * already stopping, stopped, or missing, or a plain `stop()` already ran on
+ * already stopping, stopped, or missing, or a plain `stop()` already started on
  * this handle. Thrown instead of stopping the sandbox without a snapshot.
  */
 export class CWSandboxSnapshotOnStopConflictError extends CWSandboxSnapshotError {
