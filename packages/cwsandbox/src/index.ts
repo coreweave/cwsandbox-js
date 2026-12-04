@@ -108,6 +108,9 @@ export type {
   RunnerResources,
 } from "./public/discovery.js";
 export type {
+  DirectoryUploadOptions,
+  DirectoryUploadProgress,
+  DirectoryUploadResult,
   FileChunkSource,
   FileContent,
   FileOptions,
