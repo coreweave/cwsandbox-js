@@ -62,14 +62,6 @@ describe("Sandbox.stop terminal wait", () => {
     expect(sandbox.status).toBe("completed");
   });
 
-  it("rejects snapshotOnStop and tells callers to use snapshot()", async () => {
-    const sandbox = await createClient().run(["echo", "hello"], { waitUntilRunning: false });
-
-    await expect(sandbox.stop({ snapshotOnStop: true } as never)).rejects.toThrow(
-      /use sandbox\.snapshot\(\)/,
-    );
-  });
-
   it("resolves when the sandbox ends failed", async () => {
     const statuses: SandboxStatus[] = ["running", "failed"];
     const transport: SandboxTransport = {
@@ -157,6 +149,27 @@ describe("Sandbox.stop terminal wait", () => {
     await sandbox.stop();
 
     expect(stopCalls).toBe(1);
+  });
+
+  it("sends Stop again after a stop that failed before the server accepted it", async () => {
+    let stopCalls = 0;
+    const base = createFakeTransport();
+    const transport: SandboxTransport = {
+      ...base,
+      async stop(request) {
+        stopCalls += 1;
+        if (stopCalls === 1) {
+          throw new Error("connection reset");
+        }
+        await base.stop(request);
+      },
+    };
+    const sandbox = await createClient(transport).run(["echo", "hello"]);
+
+    await expect(sandbox.stop()).rejects.toThrow("connection reset");
+    await sandbox.stop();
+
+    expect(stopCalls).toBe(2);
   });
 
   it("rejects only the aborted waiter while shared stop continues", async () => {

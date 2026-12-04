@@ -134,6 +134,18 @@ export async function captureFileSystemSnapshot(
   return waitForSnapshotReady(runtime, created.snapshotId, options, now, sleepFn, deadline);
 }
 
+/**
+ * Wait for a snapshot that already exists, such as one a snapshot stop
+ * started, with the same budget and errors as `snapshot()`'s wait.
+ */
+export async function waitForExistingSnapshot(
+  runtime: SandboxRuntime,
+  snapshotId: string,
+): Promise<FileSystemSnapshotResult> {
+  const deadline = Date.now() + DEFAULT_SNAPSHOT_TIMEOUT_MS + SNAPSHOT_OBSERVATION_SLACK_MS;
+  return waitForSnapshotReady(runtime, snapshotId, {}, Date.now, defaultSleep, deadline);
+}
+
 async function createSnapshot(
   runtime: SandboxRuntime,
   requestId: string,

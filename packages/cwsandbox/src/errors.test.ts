@@ -16,6 +16,7 @@ import {
   CWSandboxSnapshotBucketProvisioningError,
   CWSandboxSnapshotError,
   CWSandboxSnapshotFailedError,
+  CWSandboxSnapshotOnStopConflictError,
   CWSandboxSnapshotQuotaExceededError,
   CWSandboxSnapshotSizeExceededError,
   CWSandboxSnapshotWaitTimeoutError,
@@ -177,6 +178,7 @@ describe("snapshot error hierarchy", () => {
     CWSandboxSnapshotSizeExceededError,
     CWSandboxSnapshotQuotaExceededError,
     CWSandboxSnapshotBucketMismatchError,
+    CWSandboxSnapshotOnStopConflictError,
   ] as const;
   const cases = [
     {

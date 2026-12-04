@@ -21,6 +21,7 @@ import type {
   EnvironmentVariables,
   FileSystemSnapshotOptions,
   FileSystemSnapshotResult,
+  GetSandboxResult,
   ImagePullCredentials,
   PlacementMode,
   SandboxAnnotations,
@@ -98,6 +99,17 @@ export interface GetSandboxRequest extends RequestOptions {
    * status check; public getters build requests without it.
    */
   readonly retryHintedUnavailable?: true;
+  /**
+   * Internal: also return `scratchVolumeNames`. Set only by stop()'s status
+   * check for a snapshot; public getters build requests without it.
+   */
+  readonly includeScratchVolumeNames?: true;
+}
+
+/** Get result with the internal fields `GetSandboxRequest` can ask for. */
+export interface GetSandboxRecord extends GetSandboxResult {
+  /** Scratch volume names from the spec, in order. Only when requested. */
+  readonly scratchVolumeNames?: readonly string[];
 }
 
 export interface ExecRequest extends Omit<ExecOptions, "check"> {
@@ -124,14 +136,27 @@ export interface StreamLogsRequest extends LogStreamOptions {
   readonly sandboxId: SandboxId;
 }
 
-export interface StopSandboxRequest extends Omit<StopOptions, "missingOk"> {
+export interface StopSandboxRequest extends Omit<
+  StopOptions,
+  "missingOk" | "snapshotOnStop" | "waitForSnapshot"
+> {
   readonly allowMissing?: boolean;
   readonly sandboxId: SandboxId;
+  /**
+   * Scratch volumes to snapshot before shutdown. A snapshot stop is sent
+   * once, never retried, and `requestId` applies only to it.
+   */
+  readonly snapshotVolumes?: readonly string[];
 }
 
 /** A retried stop established absence; skip terminal-status polling. */
 export interface StopSandboxAlreadyGone {
   readonly alreadyGone: true;
+}
+
+/** A snapshot stop was accepted: one ID per requested volume, in order. */
+export interface StopSandboxSnapshots {
+  readonly fileSystemSnapshotIds: readonly string[];
 }
 
 export interface DeleteSandboxRequest extends RequestOptions {

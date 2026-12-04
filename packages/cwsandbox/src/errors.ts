@@ -360,6 +360,18 @@ export class CWSandboxSnapshotBucketMismatchError extends CWSandboxSnapshotError
 }
 
 /**
+ * `stop({ snapshotOnStop: true })` could not take the snapshot: the sandbox is
+ * already stopping, stopped, or missing, or a plain `stop()` already started on
+ * this handle. Thrown instead of stopping the sandbox without a snapshot.
+ */
+export class CWSandboxSnapshotOnStopConflictError extends CWSandboxSnapshotError {
+  public constructor(message: string, options: CWSandboxTransportErrorOptions = {}) {
+    super(message, options);
+    this.name = "CWSandboxSnapshotOnStopConflictError";
+  }
+}
+
+/**
  * The NetworkConfig is bound to another running sandbox (create, delete).
  * Emitted for trusted `CWSANDBOX_NETWORK_CONFIG_IN_USE`.
  */

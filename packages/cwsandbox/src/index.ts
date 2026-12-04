@@ -29,6 +29,7 @@ export {
   CWSandboxSnapshotBucketProvisioningError,
   CWSandboxSnapshotError,
   CWSandboxSnapshotFailedError,
+  CWSandboxSnapshotOnStopConflictError,
   isSnapshotError,
   CWSandboxSnapshotQuotaExceededError,
   CWSandboxSnapshotSizeExceededError,

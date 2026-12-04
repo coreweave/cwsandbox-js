@@ -384,14 +384,20 @@ export function validateWaitOptions(options: WaitOptions): void {
 }
 
 export function validateStopOptions(options: StopOptions): void {
-  if ((options as Record<string, unknown>)["snapshotOnStop"] !== undefined) {
-    throw new CWSandboxValidationError(
-      "snapshotOnStop is not supported; use sandbox.snapshot() to capture a file-system snapshot",
-    );
-  }
   validateRequestOptions(options);
   validateNonNegativeInteger(options.gracefulShutdownSeconds, "gracefulShutdownSeconds");
   validateOptionalBoolean(options.missingOk, "missingOk");
+  validateOptionalBoolean(options.snapshotOnStop, "snapshotOnStop");
+  validateOptionalBoolean(options.waitForSnapshot, "waitForSnapshot");
+  validateOptionalNonBlankString(options.requestId, "requestId");
+  if (
+    options.snapshotOnStop !== true &&
+    (options.waitForSnapshot !== undefined || options.requestId !== undefined)
+  ) {
+    throw new CWSandboxValidationError(
+      "waitForSnapshot and requestId require snapshotOnStop: true.",
+    );
+  }
 }
 
 export function validateDeleteOptions(options: DeleteOptions): void {

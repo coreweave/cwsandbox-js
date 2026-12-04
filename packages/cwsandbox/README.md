@@ -169,6 +169,7 @@ pnpm --dir examples/tanstack typecheck
   `stop()` requests shutdown and waits until the sandbox is terminal; use
   `wait({ targetStatus: "terminal" })` to observe completion without sending Stop.
 - `sandbox.snapshot()` archives the scratch volume and waits until READY (default 600s).
+  `sandbox.stop({ snapshotOnStop: true })` snapshots every scratch volume as it stops.
   Snapshots outlive sandbox stop/delete; `client.deleteSnapshot(id, { missingOk: true })`
   removes them. `client.getSnapshotBucketConfig` / `setSnapshotBucketConfig` read and
   set the organization's snapshot bucket.
@@ -264,7 +265,9 @@ a server `RetryInfo` delay of at most 10s: up to 3 calls per step, so up to 6 ca
 about 48s of backoff before polling starts. These shared steps get no deadline, and a
 waiter's `timeoutMs` / `signal` still only bound that waiter. If a retried Stop finds the
 sandbox gone, it is already stopped: `stop()` resolves with `status` `terminated` and
-does not poll. If the shared stop operation still fails, that failure is cached on the
+does not poll. If the status check or the Stop RPC still fails, nothing was stopped, so
+the handle drops that attempt and a later `stop()` sends a new one. Once the server has
+accepted the Stop, a later failure (while polling for a terminal status) is cached on the
 handle; retry with a fresh handle from `client.fromId()` or use `delete()`.
 
 To watch an already-stopping sandbox without sending Stop:
@@ -734,6 +737,7 @@ general classes.
 | `CWSandboxSnapshotSizeExceededError`       | `CWSandboxSnapshotError`    | `CWSANDBOX_FSS_SIZE_EXCEEDED`                                       |
 | `CWSandboxSnapshotQuotaExceededError`      | `CWSandboxSnapshotError`    | `CWSANDBOX_FSS_QUOTA_EXCEEDED`                                      |
 | `CWSandboxSnapshotBucketMismatchError`     | `CWSandboxSnapshotError`    | `CWSANDBOX_FSS_BUCKET_MISMATCH`                                     |
+| `CWSandboxSnapshotOnStopConflictError`     | `CWSandboxSnapshotError`    | `stop({ snapshotOnStop: true })` could not take the snapshot        |
 | `CWSandboxSnapshotBucketProvisioningError` | `CWSandboxUnavailableError` | First-use storage is being provisioned                              |
 | `CWSandboxSnapshotBackendThrottledError`   | `CWSandboxUnavailableError` | `CWSANDBOX_FSS_BACKEND_THROTTLED` or `CWSANDBOX_FSS_INFLIGHT_LIMIT` |
 | `CWSandboxSnapshotWaitTimeoutError`        | `CWSandboxTimeoutError`     | The snapshot was not ready in time; it may still complete           |
@@ -759,8 +763,43 @@ await client.create({
 });
 ```
 
-`stop({ snapshotOnStop })` is not supported. Capture with `sandbox.snapshot()`
-before stop or delete.
+To snapshot as part of shutdown, pass `snapshotOnStop: true` to `stop()`. The
+server snapshots every scratch volume, then applies the grace period and stops
+the sandbox. `stop()` waits for the snapshot to be READY (up to 600s), then for
+the sandbox to stop, and the handle keeps the ID in `fileSystemSnapshotId`.
+
+```ts
+import { randomUUID } from "node:crypto";
+
+await sandbox.stop({ snapshotOnStop: true, requestId: randomUUID() });
+console.log(sandbox.fileSystemSnapshotId);
+```
+
+- `waitForSnapshot: false` skips the snapshot wait; check it with
+  `client.getSnapshot(sandbox.fileSystemSnapshotId)`. A FAILED snapshot throws
+  unless you skip the wait.
+- `requestId` makes the request safe to repeat: a repeated stop with the same
+  key returns the original snapshot instead of failing. `waitForSnapshot` and
+  `requestId` are only valid with `snapshotOnStop: true`.
+- The Stop RPC is not retried, since a retry cannot tell whether the first
+  attempt took the snapshot. Its deadline is 600s plus the grace period plus
+  35s. A snapshot stop that fails before the server accepts it (no scratch
+  volumes, a refusal, a timeout or a lost connection) is not kept on the
+  handle, so a later `stop()` sends a new request. After an ambiguous failure,
+  look for the snapshot with `client.listSnapshots({ sourceSandboxId })`.
+  Repeating the snapshot stop on the same handle with the same `requestId`
+  also returns the original snapshot, as long as the handle has not seen the
+  sandbox stopping since (for example through `inspect()`). A new handle from
+  `client.fromId` sees it stopping and refuses. Once the server has accepted
+  the stop, the handle keeps the result and rethrows a later failure, such as
+  a FAILED snapshot.
+- It never stops a sandbox without the snapshot. If the sandbox is already
+  stopping, stopped, or missing (even with `missingOk: true`), or a plain
+  `stop()` on the handle is in flight or was accepted, it throws
+  `CWSandboxSnapshotOnStopConflictError`, a `CWSandboxSnapshotError`. A plain
+  `stop()` while a snapshot stop is in flight joins it.
+- A sandbox with no scratch volumes throws `CWSandboxSnapshotError` before any
+  Stop RPC. Registered volumes are never snapshotted.
 
 ### Volumes
 
@@ -1820,7 +1859,8 @@ at most 10s. Each makes up to 3 calls, waiting the server's delay plus up to 20%
 without one, no new deadline is added. Aborting the `signal` during a wait stops further
 calls. A not-found answer on a retried delete counts as deleted. `stop()` applies the
 same retry to its status check and Stop RPC, without the caller's timeout or signal (see
-the stop section above). Other operations (exec, streams, writes, create, list, and other
+the stop section above), except that `stop({ snapshotOnStop: true })` does not retry its
+Stop RPC. Other operations (exec, streams, writes, create, list, and other
 gets) do not retry on `UNAVAILABLE`. When the retries run out, the last error is
 thrown.
 

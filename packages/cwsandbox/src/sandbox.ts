@@ -2,10 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-PackageName: cwsandbox
 
-import { DEFAULT_GRACEFUL_SHUTDOWN_SECONDS } from "./defaults.js";
-import { CWSandboxTimeoutError, CWSandboxValidationError } from "./errors.js";
+import { DEFAULT_GRACEFUL_SHUTDOWN_SECONDS, DEFAULT_SNAPSHOT_TIMEOUT_MS } from "./defaults.js";
+import {
+  CWSandboxSnapshotError,
+  CWSandboxSnapshotOnStopConflictError,
+  CWSandboxTimeoutError,
+  CWSandboxTransportError,
+  CWSandboxValidationError,
+} from "./errors.js";
 import { ignoreMissingSandbox } from "./internal/delete.js";
-import { isSandboxNotFound } from "./internal/error-info.js";
+import {
+  CWSANDBOX_ERROR_DOMAIN,
+  CWSANDBOX_INVALID_REQUEST,
+  isSandboxNotFound,
+} from "./internal/error-info.js";
 import {
   validateDeleteOptions,
   validateRequestOptions,
@@ -66,6 +76,7 @@ import { startShell } from "./runtime/shell.js";
 import {
   captureFileSystemSnapshot,
   type CaptureFileSystemSnapshotOptions,
+  waitForExistingSnapshot,
 } from "./runtime/snapshot.js";
 import { STARTING_STATUSES, waitForSandbox, type WaitForSandboxOptions } from "./runtime/wait.js";
 import type { SandboxTransport } from "./transport.js";
@@ -74,6 +85,17 @@ import type { FileAdapter } from "./transport/file-adapter.js";
 const TERMINAL_STATUSES = new Set<SandboxStatus>(["completed", "failed", "terminated"]);
 const ADDRESS_RETAIN_STATUSES = new Set<SandboxStatus>(["creating", "running"]);
 const STOP_OPERATION = "Stop sandbox";
+/**
+ * Added to the archive budget and grace period for a snapshot stop's RPC
+ * deadline, to cover the server's own slack and the round trip (Python
+ * `DEFAULT_FSS_STOP_CLIENT_SLACK_SECONDS`).
+ */
+const SNAPSHOT_STOP_CLIENT_SLACK_MS = 35_000;
+
+/** Set once the server has accepted the shared stop (or the sandbox was already stopping). */
+interface StopAttempt {
+  accepted: boolean;
+}
 
 interface SandboxOptions {
   readonly dataPlaneMode?: DataPlaneMode;
@@ -105,6 +127,9 @@ export class Sandbox implements PublicSandbox {
   private readonly runtime: SandboxRuntime;
   private statusUpdatedAtMs: number | undefined;
   private stopPromise: Promise<void> | undefined;
+  /** Whether `stopPromise` is a snapshot stop, which snapshot waiters may join. */
+  private stopSnapshotRequested = false;
+  private snapshotOnStopId: string | undefined;
   // Cleared once startup is over or a stop begins, so later waits keep the
   // normal backoff (Python parity). A wait already in flight keeps its own
   // copy and may keep capping after stop() starts, until the sandbox leaves
@@ -184,6 +209,10 @@ export class Sandbox implements PublicSandbox {
 
   public get displayName(): string | undefined {
     return this.metadata.displayName;
+  }
+
+  public get fileSystemSnapshotId(): string | undefined {
+    return this.snapshotOnStopId;
   }
 
   public get exitCode(): number | undefined {
@@ -314,11 +343,28 @@ export class Sandbox implements PublicSandbox {
 
   public async stop(options: StopOptions = {}): Promise<void> {
     validateStopOptions(options);
+    const snapshotOnStop = options.snapshotOnStop === true;
+    if (snapshotOnStop) {
+      this.rejectUnsatisfiableSnapshotOnStop();
+    }
     this.startupPollStartedAt = undefined;
 
     if (this.stopPromise === undefined) {
       // First caller's lifecycle RPC options win; missingOk is applied per waiter below.
-      this.stopPromise = this.runSharedStop(options);
+      this.stopSnapshotRequested = snapshotOnStop;
+      const attempt: StopAttempt = { accepted: false };
+      const shared = this.runSharedStop(options, attempt);
+      this.stopPromise = shared;
+      // A stop that fails before the server accepted it changed nothing, so
+      // drop it: a later stop() on this handle sends a new request. Once
+      // accepted, the outcome stays on the handle. Registered before any
+      // waiter, so it runs before a waiter's own rejection handling.
+      shared.catch(() => {
+        if (!attempt.accepted && this.stopPromise === shared) {
+          this.stopPromise = undefined;
+          this.stopSnapshotRequested = false;
+        }
+      });
     }
 
     try {
@@ -329,34 +375,86 @@ export class Sandbox implements PublicSandbox {
       });
     } catch (error) {
       if (options.missingOk === true && isSandboxNotFound(error)) {
+        if (snapshotOnStop) {
+          throw this.snapshotOnStopConflict("the sandbox was not found.", error);
+        }
         return;
       }
       throw error;
     }
   }
 
-  private async runSharedStop(options: StopOptions): Promise<void> {
+  /**
+   * Stop coalesces callers onto one shared stop, so a snapshot request may
+   * only start a new stop or join a snapshot stop. Anything else would end
+   * the sandbox without the snapshot the caller asked for.
+   */
+  private rejectUnsatisfiableSnapshotOnStop(): void {
+    if (this.stopPromise !== undefined) {
+      if (this.stopSnapshotRequested) {
+        return;
+      }
+      throw this.snapshotOnStopConflict("a plain stop() already started on this handle.");
+    }
+    const status = this.metadata.status;
+    if (status === "terminating") {
+      throw this.snapshotOnStopConflict("the sandbox is already terminating.");
+    }
+    if (status !== undefined && TERMINAL_STATUSES.has(status)) {
+      throw this.snapshotOnStopConflict("the sandbox has already stopped.");
+    }
+  }
+
+  private snapshotOnStopConflict(
+    detail: string,
+    cause?: unknown,
+  ): CWSandboxSnapshotOnStopConflictError {
+    const reason =
+      cause instanceof CWSandboxTransportError && cause.domain === CWSANDBOX_ERROR_DOMAIN
+        ? cause.reason
+        : undefined;
+    return new CWSandboxSnapshotOnStopConflictError(`Cannot snapshot on stop: ${detail}`, {
+      operation: STOP_OPERATION,
+      sandboxId: this.sandboxId,
+      ...(cause === undefined ? {} : { cause }),
+      ...(reason === undefined ? {} : { domain: CWSANDBOX_ERROR_DOMAIN, reason }),
+    });
+  }
+
+  private async runSharedStop(options: StopOptions, attempt: StopAttempt): Promise<void> {
+    const snapshotOnStop = options.snapshotOnStop === true;
     // Do not forward a waiter's timeout or signal to either shared RPC:
     // one waiter giving up must not cancel the shared stop.
     const current = await this.runtime.transport.get({
       sandboxId: this.sandboxId,
       retryHintedUnavailable: true,
+      ...(snapshotOnStop ? { includeScratchVolumeNames: true } : {}),
     });
     this.updateMetadata(current);
     const status = current.status;
 
-    if (TERMINAL_STATUSES.has(status)) {
+    if (snapshotOnStop) {
+      // Sent even to a sandbox that is stopping or stopped: the server rejects
+      // it, unless `requestId` replays a snapshot stop that was accepted.
+      await this.stopWithSnapshot(
+        options,
+        current.scratchVolumeNames ?? this.runtime.scratchVolumeNames ?? [],
+        attempt,
+      );
+    } else if (TERMINAL_STATUSES.has(status)) {
       return;
-    }
-
-    if (status !== "terminating") {
+    } else if (status === "terminating") {
+      // Already stopping: nothing left to send.
+      attempt.accepted = true;
+    } else {
       const outcome = await this.runtime.transport.stop({
         sandboxId: this.sandboxId,
         gracefulShutdownSeconds:
           options.gracefulShutdownSeconds ?? DEFAULT_GRACEFUL_SHUTDOWN_SECONDS,
         ...(options.missingOk === true ? { allowMissing: true } : {}),
       });
-      if (outcome?.alreadyGone === true) {
+      attempt.accepted = true;
+      if (outcome !== undefined && "alreadyGone" in outcome) {
         // A retried stop found the sandbox gone: it is stopped, and polling for
         // a terminal status would only report it missing.
         this.updateMetadata({ sandboxId: this.sandboxId, status: "terminated" });
@@ -375,6 +473,70 @@ export class Sandbox implements PublicSandbox {
         this.updateMetadata(metadata);
       },
     );
+  }
+
+  /**
+   * The server takes the snapshot, then applies the grace period, so the RPC
+   * deadline covers the archive budget plus the grace period.
+   */
+  private async stopWithSnapshot(
+    options: StopOptions,
+    scratchVolumeNames: readonly string[],
+    attempt: StopAttempt,
+  ): Promise<void> {
+    if (scratchVolumeNames.length === 0) {
+      throw new CWSandboxSnapshotError(
+        "Cannot snapshot on stop: the sandbox has no scratch volumes.",
+        { operation: STOP_OPERATION, sandboxId: this.sandboxId },
+      );
+    }
+    const gracefulShutdownSeconds =
+      options.gracefulShutdownSeconds ?? DEFAULT_GRACEFUL_SHUTDOWN_SECONDS;
+    let outcome: Awaited<ReturnType<SandboxTransport["stop"]>>;
+    try {
+      outcome = await this.runtime.transport.stop({
+        sandboxId: this.sandboxId,
+        gracefulShutdownSeconds,
+        snapshotVolumes: scratchVolumeNames,
+        timeoutMs:
+          DEFAULT_SNAPSHOT_TIMEOUT_MS +
+          gracefulShutdownSeconds * 1000 +
+          SNAPSHOT_STOP_CLIENT_SLACK_MS,
+        ...(options.missingOk === true ? { allowMissing: true } : {}),
+        ...(options.requestId === undefined ? {} : { requestId: options.requestId }),
+      });
+    } catch (error) {
+      if (
+        error instanceof CWSandboxTransportError &&
+        error.domain === CWSANDBOX_ERROR_DOMAIN &&
+        error.reason === CWSANDBOX_INVALID_REQUEST
+      ) {
+        throw this.snapshotOnStopConflict(
+          "the server refused it because the sandbox is missing, stopping, or stopped.",
+          error,
+        );
+      }
+      throw error;
+    }
+
+    const snapshotIds =
+      outcome !== undefined && "fileSystemSnapshotIds" in outcome
+        ? outcome.fileSystemSnapshotIds
+        : [];
+    const [snapshotId] = snapshotIds;
+    if (snapshotId === undefined) {
+      if (options.missingOk === true) {
+        throw this.snapshotOnStopConflict("the sandbox was not found.");
+      }
+      return;
+    }
+    attempt.accepted = true;
+    this.snapshotOnStopId = snapshotId;
+    if (options.waitForSnapshot !== false) {
+      for (const id of snapshotIds) {
+        await waitForExistingSnapshot(this.runtime, id);
+      }
+    }
   }
 
   public async updateNetwork(
