@@ -714,6 +714,21 @@ describeWithCredentials("live CWSandbox smoke", { sequential: true }, () => {
         expect(timeout.cause).toBeInstanceOf(CWSandboxTimeoutError);
         expect(Date.now() - deadlineStart).toBeLessThan(30_000);
 
+        // A source that never yields stops at the deadline too.
+        const stalledSource: AsyncIterable<Uint8Array> = {
+          [Symbol.asyncIterator]: () => ({
+            next: () => new Promise<IteratorResult<Uint8Array>>(() => {}),
+          }),
+        };
+        const stalledPath = `/tmp/cwsandbox-js-stalled-${sharedTag}.bin`;
+        const stalledStart = Date.now();
+        const stalled = await rejectAndNarrow(
+          () => activeSandbox.files.writeStream(stalledPath, stalledSource, { timeoutMs: 3_000 }),
+          (value): value is CWSandboxFileError => value instanceof CWSandboxFileError,
+        );
+        expect(stalled.cause).toBeInstanceOf(CWSandboxTimeoutError);
+        expect(Date.now() - stalledStart).toBeLessThan(30_000);
+
         const abortPath = `/tmp/cwsandbox-js-abort-${sharedTag}.bin`;
         const controller = new AbortController();
         const abortStart = Date.now();
