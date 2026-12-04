@@ -200,6 +200,8 @@ export type {
   ListSandboxesOptions,
   ListSandboxesResult,
   ObjectStoragePermission,
+  PlacementMode,
+  PlacementSpillover,
   PurgeOptions,
   PurgeResult,
   RegisteredVolumeOptions,

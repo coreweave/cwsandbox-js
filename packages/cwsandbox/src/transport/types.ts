@@ -22,6 +22,7 @@ import type {
   FileSystemSnapshotOptions,
   FileSystemSnapshotResult,
   ImagePullCredentials,
+  PlacementMode,
   SandboxAnnotations,
   SandboxControl,
   SandboxFileType,
@@ -62,6 +63,7 @@ export interface StartSandboxFromFileRequest extends RequestOptions, CreateRetry
   readonly maxLifetimeSeconds?: Seconds;
   readonly network?: NetworkOptions;
   readonly objectStorageAccess?: SandboxObjectStorageAccess;
+  readonly placementMode?: PlacementMode;
   readonly runnerIds?: readonly string[];
   readonly requestId?: string;
   readonly tags?: readonly SandboxTag[];
@@ -80,6 +82,7 @@ export interface StartSandboxFromTemplateRequest extends RequestOptions, CreateR
   readonly maxLifetimeSeconds?: Seconds;
   readonly network?: NetworkOptions;
   readonly networkConfigId?: string;
+  readonly placementMode?: PlacementMode;
   readonly resources?: ResourceOptions;
   readonly runnerIds?: readonly string[];
   readonly services?: readonly Service[];

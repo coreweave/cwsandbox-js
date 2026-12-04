@@ -118,6 +118,7 @@ import {
   toSdkVolume,
   toSdkStartSandboxResult,
 } from "./mappers.js";
+import { createWithPlacementSpillover } from "./placement-spillover.js";
 import { retryCreateCapacity } from "./retry-create-capacity.js";
 import { isRawSandboxNotFound, retryHintedUnavailable } from "./retry-hinted-unavailable.js";
 import { toRpcOptions, withGrpcErrorMapping } from "./rpc.js";
@@ -150,22 +151,25 @@ export class GrpcSandboxTransport implements SandboxTransport {
   }
 
   public async start(request: StartSandboxRequest): Promise<StartSandboxResult> {
-    // Build once so all capacity retries reuse the same body and request ID.
-    const body = toProtoCreateRequest(request);
     const response = await withGrpcErrorMapping(
       "Start sandbox",
       () =>
-        retryCreateCapacity(
-          (timeoutMs) =>
-            this.client.createSandbox(
-              body,
-              toRpcOptions({
-                ...(request.signal === undefined ? {} : { signal: request.signal }),
-                ...(timeoutMs === undefined ? {} : { timeoutMs }),
-              }),
-            ).response,
-          request,
-        ),
+        createWithPlacementSpillover(request, (attempt) => {
+          // Build once per placement attempt so its capacity retries reuse the
+          // same body and request ID, and a spill gets a new request ID.
+          const body = toProtoCreateRequest(attempt);
+          return retryCreateCapacity(
+            (timeoutMs) =>
+              this.client.createSandbox(
+                body,
+                toRpcOptions({
+                  ...(attempt.signal === undefined ? {} : { signal: attempt.signal }),
+                  ...(timeoutMs === undefined ? {} : { timeoutMs }),
+                }),
+              ).response,
+            attempt,
+          );
+        }),
       restoreErrorContext(request),
     );
 

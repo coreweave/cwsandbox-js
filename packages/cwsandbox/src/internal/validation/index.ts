@@ -13,6 +13,8 @@ import type {
   DeleteSnapshotOptions,
   ListSandboxesOptions,
   ListSnapshotsOptions,
+  PlacementMode,
+  PlacementSpillover,
   PurgeOptions,
   SandboxFileContents,
   SandboxRunFromFileOptions,
@@ -109,6 +111,7 @@ export function validateSandboxRunOptions(options: SandboxRunOptions): void {
   validateResources(options.resources);
   validateSecrets(options.secrets, options.environmentVariables);
   validateUniqueStringList(options.runnerIds, "runnerIds");
+  validatePlacement(options);
   validateEmptyAsUnsetString(options.runtimeClass, "runtimeClass");
   validateOptionalBoolean(options.headlessServices, "headlessServices");
   validateSecurityContext(options.securityContext);
@@ -171,6 +174,7 @@ export function validateSandboxRunFromTemplateOptions(
   validateResources(options.resources);
   validateSecrets(options.secrets, options.environmentVariables);
   validateUniqueStringList(options.runnerIds, "runnerIds");
+  validatePlacement(options, "template");
   validateTags(options.tags);
   validateOptionalBoolean(options.headlessServices, "headlessServices");
   validateOptionalBoolean(options.waitUntilRunning, "waitUntilRunning");
@@ -239,10 +243,62 @@ export function validateSandboxRunFromFileOptions(
   rejectGpuResources(options.defaultResources, "defaultResources");
   validateResources(options.defaultResources);
   validateUniqueStringList(options.runnerIds, "runnerIds");
+  validatePlacement(options, "from-file");
   validateOptionalNonBlankString(options.requestId, "requestId");
   validateTags(options.tags);
   validateOptionalBoolean(options.waitUntilRunning, "waitUntilRunning");
   validateDataPlaneMode(options.dataPlaneMode);
+}
+
+const PLACEMENT_MODES: ReadonlySet<string> = new Set<PlacementMode>(["serverless", "cks"]);
+
+const PLACEMENT_SPILLOVERS: ReadonlySet<string> = new Set<PlacementSpillover>([
+  "strict",
+  "cks_then_serverless",
+  "serverless_then_cks",
+]);
+
+function validatePlacement(
+  options: {
+    readonly placementMode?: PlacementMode;
+    readonly placementSpillover?: PlacementSpillover;
+    readonly runnerIds?: readonly string[];
+  },
+  strictOnly?: "template" | "from-file",
+): void {
+  const { placementMode, placementSpillover = "strict" } = options;
+  const hasRunnerIds = (options.runnerIds?.length ?? 0) > 0;
+  if (placementMode !== undefined && !PLACEMENT_MODES.has(placementMode)) {
+    throw new CWSandboxValidationError('placementMode must be "serverless" or "cks".');
+  }
+  if (!PLACEMENT_SPILLOVERS.has(placementSpillover)) {
+    throw new CWSandboxValidationError(
+      'placementSpillover must be "strict", "cks_then_serverless", or "serverless_then_cks".',
+    );
+  }
+  if (strictOnly !== undefined && placementSpillover !== "strict") {
+    throw new CWSandboxValidationError(
+      `placementSpillover must be "strict" for ${strictOnly} sandboxes.`,
+    );
+  }
+  if (placementMode === "serverless" && hasRunnerIds) {
+    throw new CWSandboxValidationError('runnerIds require placementMode "cks".');
+  }
+  if (placementSpillover === "cks_then_serverless" && placementMode === "serverless") {
+    throw new CWSandboxValidationError(
+      'placementSpillover "cks_then_serverless" requires placementMode "cks" or no placementMode.',
+    );
+  }
+  if (placementSpillover === "serverless_then_cks" && placementMode === "cks") {
+    throw new CWSandboxValidationError(
+      'placementSpillover "serverless_then_cks" requires placementMode "serverless" or no placementMode.',
+    );
+  }
+  if (placementSpillover === "serverless_then_cks" && hasRunnerIds) {
+    throw new CWSandboxValidationError(
+      'placementSpillover "serverless_then_cks" cannot be combined with runnerIds; serverless placement does not take runner pins.',
+    );
+  }
 }
 
 const SANDBOX_CONTROLS: ReadonlySet<string> = new Set([

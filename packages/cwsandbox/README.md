@@ -1430,17 +1430,54 @@ await client.deleteNetworkConfig("agent-net", { missingOk: true });
 
 `runFromTemplate` accepts `networkConfigId` too; `runFromFile` does not.
 
-### Placement Selectors
+### Placement
 
-Pin a sandbox to specific CKS runners with `runnerIds`. Profile selectors are
-not supported in v1; use `runFromTemplate` when you need that style of
-placement:
+`placementMode` chooses where a sandbox runs: `"serverless"` (the
+CoreWeave-managed pool, and the backend default) or `"cks"` (your
+organization's own CKS cluster). Pin specific CKS runners with `runnerIds`;
+runner IDs need `"cks"` or no `placementMode`. Profile selectors are not
+supported in v1; use `runFromTemplate` when you need that style of placement:
 
 ```ts
 await client.run(["python"], {
+  placementMode: "cks",
   runnerIds: ["runner-1"],
 });
 ```
+
+`placementSpillover` lets `create`, `run`, and `withSandbox` try the other mode
+once when the first cannot place the sandbox. `"cks_then_serverless"` starts on
+CKS and `"serverless_then_cks"` starts on serverless; an explicit
+`placementMode` must match the first mode. The SDK spills only on a trusted
+placement rejection: runner capacity exhausted, placement rejected or
+unsatisfiable, no suitable, overloaded, or unavailable runner, or
+`CWSANDBOX_RESOURCE_CEILING_EXCEEDED` (resource ceilings can differ between
+modes). Authentication, quota, other invalid requests, and timeouts fail
+without spilling. The second attempt uses a new request ID; spilling to
+serverless drops `runnerIds`, and `"serverless_then_cks"` rejects them. If
+both attempts fail, the error describes the second, and the first attempt's
+error is further down its `cause` chain. The default, `"strict"`, never
+spills.
+
+Each mode gets its own `createRetryBudgetMs`, so capacity retries in the first
+mode run before the spill. `timeoutMs` is one deadline for both attempts.
+
+With a `requestId` (see [Request IDs](#request-ids)), the first mode and its
+capacity retries use your key, and the spill uses a key derived from it. A
+retry with the same `requestId` after an ambiguous spill error sends the same
+derived key, so it gets back the sandbox the spill may have created. If the
+first mode has room by then, that retry places a new sandbox there instead, and
+the one the spill created may also exist.
+
+```ts
+const sandbox = await client.create({
+  createRetryBudgetMs: 30_000,
+  placementSpillover: "cks_then_serverless",
+});
+```
+
+`runFromTemplate` and `runFromFile` accept `placementMode` but only
+`placementSpillover: "strict"`.
 
 ### Runner Discovery
 
@@ -1487,8 +1524,8 @@ If creation returns an accepted sandbox but the readiness wait rejects, the
 SDK best-effort stops it. `waitUntilRunning: false` returns immediately after
 accept with no automatic cleanup.
 
-`placementMode` is not available; CKS placement is only via non-empty
-`runnerIds`. `secrets: []` requires `containerImage`. `volumes: []` is
+`placementMode` replaces the template's placement mode; spillover is not
+supported. `secrets: []` requires `containerImage`. `volumes: []` is
 rejected. `snapshot()` with multiple inherited scratches is a backend error; one
 inherited scratch can infer the volume.
 
