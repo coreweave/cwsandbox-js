@@ -1130,6 +1130,23 @@ await client.run(["python"], {
 });
 ```
 
+`denyEgress: true` does not block DNS: the sandbox can still resolve names
+through the platform resolver, which leaves a DNS exfiltration path. To lock a
+sandbox down, also set `dnsEgress: "deny"`. `sandbox.effectiveDnsEgress`
+confirms the applied mode:
+
+```ts
+const locked = await client.run(["python"], {
+  network: {
+    denyEgress: true,
+    denyIngress: true,
+    dnsEgress: "deny",
+  },
+});
+
+console.log(locked.effectiveDnsEgress); // "deny"
+```
+
 Grant specific hostnames over HTTPS (TCP 443). A one-label wildcard
 (`*.pypi.org`) does not include the apex (`pypi.org`); grant both when the
 example needs PyPI. `"*"` is a policy ceiling, not a sandbox grant, and
@@ -1900,7 +1917,7 @@ Useful root commands:
 - `pnpm smoke:stress -- --heavy` runs the larger manual stress smoke suite.
 - `pnpm smoke:stress -- --cleanup --tag <stress-tag>` deletes sandboxes from an interrupted stress run.
 
-`pnpm check` is offline and credential-free, including README example typechecks. `pnpm smoke` and stress smoke commands skip CoreWeave-auth tests when `CWSANDBOX_API_KEY` is not set, and skip W&B-auth tests when no `WANDB_API_KEY` or W&B `.netrc` credential resolves. The `runFromTemplate` smoke is reduced: it needs `CWSANDBOX_TEMPLATE_ID` and does not mint or delete that template. The default smoke suite uses default internet egress and `network.denyEgress` for the no-internet check. Hostname-grant smoke probes `pypi.org` and `*.pypi.org` over HTTPS and skips when the fleet cannot admit names. Stress smoke is intentionally not part of `pnpm check`; it creates live sandboxes and uses bounded workloads to exercise larger logs, streams, stdin, files, pagination, and cleanup paths.
+`pnpm check` is offline and credential-free, including README example typechecks. `pnpm smoke` and stress smoke commands skip CoreWeave-auth tests when `CWSANDBOX_API_KEY` is not set, and skip W&B-auth tests when no `WANDB_API_KEY` or W&B `.netrc` credential resolves. The `runFromTemplate` smoke is reduced: it needs `CWSANDBOX_TEMPLATE_ID` and does not mint or delete that template. The default smoke suite uses default internet egress and `network.denyEgress` for the no-internet check. DNS-mode smoke checks that `denyEgress` alone still resolves names and that `dnsEgress: "deny"` blocks lookups; it skips when no runner can enforce a DNS deny. Hostname-grant smoke probes `pypi.org` and `*.pypi.org` over HTTPS and skips when the fleet cannot admit names. Stress smoke is intentionally not part of `pnpm check`; it creates live sandboxes and uses bounded workloads to exercise larger logs, streams, stdin, files, pagination, and cleanup paths.
 
 ## License
 

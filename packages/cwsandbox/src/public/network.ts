@@ -138,7 +138,9 @@ export interface NetworkOptions {
   /**
    * When true, deny outbound traffic. When omitted, the fleet policy default
    * applies — that is not the same as “the internet is allowed”.
-   * Mutually exclusive with a non-empty `egress` list.
+   * Mutually exclusive with a non-empty `egress` list. Does not block DNS:
+   * the sandbox can still resolve names through the platform resolver, and a
+   * lookup can carry data out. Set `dnsEgress: "deny"` to close that path.
    */
   readonly denyEgress?: boolean;
   /**
@@ -159,8 +161,10 @@ export interface NetworkOptions {
    */
   readonly ingress?: readonly IngressRule[];
   /**
-   * Port-53 DNS mode. Omitted inherits the runner policy on create and keeps
-   * the current mode on update.
+   * Port-53 DNS mode. `"deny"` blocks DNS to the platform resolver, which
+   * `denyEgress` does not. Omitted inherits the runner policy on create and
+   * keeps the current mode on update. For a fully locked sandbox, set
+   * `{ denyEgress: true, denyIngress: true, dnsEgress: "deny" }`.
    */
   readonly dnsEgress?: DnsEgressMode;
 }
