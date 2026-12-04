@@ -646,9 +646,13 @@ console.log(result.files, result.archiveBytes, result.resumedBytes);
 - Failures throw `CWSandboxFileError` with `metadata.stage`: `archive`,
   `preflight` (missing tools in `metadata.missing_tools`), `transfer`, `verify`
   (`remotePath` unchanged) or `extract` (`remotePath` may be partly updated).
+- Do not run two uploads into the same `remotePath` at once. Uploads of the
+  same tree share one staging directory, which the first to finish removes, so
+  the other fails with a misleading stage (for example `extract`, although it
+  extracted nothing).
 - The image needs `/bin/sh`, `tar`, `sha256sum`, `head`, `wc`, `cat`, `mv`,
-  `rm`, `mkdir` and, when compressing, `gzip`. The behavior matches the Python
-  SDK's `Sandbox.upload_directory`.
+  `rm`, `mkdir`, `touch` and, when compressing, `gzip`. The behavior matches the
+  Python SDK's `Sandbox.upload_directory`.
 
 ## Start Options
 

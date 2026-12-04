@@ -33,7 +33,17 @@ export const FINAL_TIMEOUT_MS = 1_800_000;
 export const PART_MAX_ATTEMPTS = 3;
 export const PART_RETRY_DELAYS_MS = [1_000, 2_000] as const;
 
-export const BASE_TOOLS = ["tar", "sha256sum", "head", "wc", "cat", "mv", "rm", "mkdir"] as const;
+export const BASE_TOOLS = [
+  "tar",
+  "sha256sum",
+  "head",
+  "wc",
+  "cat",
+  "mv",
+  "rm",
+  "mkdir",
+  "touch",
+] as const;
 
 // Script exit codes: 20 missing tools, 21 not writable (preflight); 40 write
 // failed, 41 size, 42 checksum (part); 30 missing part, 31 checksum, 32 tar
@@ -292,7 +302,15 @@ function byteLength(text: string): number {
   return encoder.encode(text).byteLength;
 }
 
-/** Canonical walk manifest; its hash is the resume key (shared with Python). */
+/**
+ * Canonical walk manifest; its hash is the resume key (shared with Python).
+ *
+ * The key hashes metadata only (kind, mode, size, mtime, name and link target),
+ * not file content. A content edit that keeps a file's size and mtime reuses the
+ * same staging directory; correctness then rests on the per-part SHA256 (a
+ * changed part gets a new name and is sent again) and the whole-archive check in
+ * the final step.
+ */
 export function manifestBytes(entries: readonly UploadEntry[], compress: boolean): Uint8Array {
   const lines = [MANIFEST_HEADER, compress ? "gzip" : "tar"];
   for (const entry of entries) {
@@ -492,7 +510,8 @@ function ustarHeader(options: {
   return block;
 }
 
-const MAX_USTAR_SIZE = 8 ** 11 - 1;
+/** Largest value an 11-digit octal ustar field holds (size and mtime). */
+const MAX_USTAR_NUMBER = 8 ** 11 - 1;
 
 export function tarHeader(entry: UploadEntry): Uint8Array {
   const name = entry.kind === "d" ? `${entry.name}/` : entry.name;
@@ -503,15 +522,21 @@ export function tarHeader(entry: UploadEntry): Uint8Array {
   if (entry.kind === "l" && needsPax(entry.target, 100)) {
     records.push(paxRecord("linkpath", entry.target));
   }
-  if (entry.size > MAX_USTAR_SIZE) {
+  if (entry.size > MAX_USTAR_NUMBER) {
     records.push(paxRecord("size", String(entry.size)));
+  }
+  // Like Python's tarfile: an mtime before 1970 (or past the octal field) goes
+  // in a PAX record, with 0 in the ustar field.
+  const mtimeFits = entry.mtime >= 0 && entry.mtime <= MAX_USTAR_NUMBER;
+  if (!mtimeFits) {
+    records.push(paxRecord("mtime", String(entry.mtime)));
   }
   const header = ustarHeader({
     linkname: entry.target,
     mode: entry.mode,
-    mtime: entry.mtime,
+    mtime: mtimeFits ? entry.mtime : 0,
     name,
-    size: entry.size > MAX_USTAR_SIZE ? 0 : entry.size,
+    size: entry.size > MAX_USTAR_NUMBER ? 0 : entry.size,
     type: entry.kind === "d" ? "5" : entry.kind === "l" ? "2" : "0",
   });
   if (records.length === 0) {
@@ -519,7 +544,7 @@ export function tarHeader(entry: UploadEntry): Uint8Array {
   }
   const pax = encoder.encode(records.join(""));
   const paxHeader = ustarHeader({
-    mode: 0o644,
+    mode: 0,
     mtime: 0,
     name: "././@PaxHeader",
     size: pax.byteLength,

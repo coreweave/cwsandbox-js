@@ -14,6 +14,7 @@ import {
   readlink,
   stat,
   symlink,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -235,6 +236,59 @@ describe.runIf(toolsPresent)("files.uploadDirectory with a local shell", () => {
     expect(result.resumedBytes).toBe(32 * 1024 * 1024);
     expect((await stat(join(dest, "big.bin"))).size).toBe(33 * 1024 * 1024 + 1024);
     expect(staged(dest)).toEqual([]);
+  });
+
+  it("resends a part whose content changed with the same size and mtime", async () => {
+    const { dest, local } = await dirs();
+    const big = join(local, "big.bin");
+    const handle = await open(big, "w");
+    await handle.write(randomBytes(1024), 0, 1024, 33 * 1024 * 1024);
+    await handle.close();
+    const sandbox = await sandboxWith(
+      localRemote((argv0, args) =>
+        argv0 === "cwsandbox-upload-part" && args[1] === "000001"
+          ? new CWSandboxNotFoundError("sandbox gone")
+          : undefined,
+      ),
+    );
+    await expect(sandbox.files.uploadDirectory(local, dest, { compress: false })).rejects.toThrow(
+      CWSandboxNotFoundError,
+    );
+    const { key } = await scanDirectory(local, [], false, dest);
+
+    // Part 0 holds the first 32 MiB of the archive, so this edit lands in it.
+    const before = await stat(big);
+    const edit = await open(big, "r+");
+    await edit.write(Buffer.from("edited"), 0, 6, 4096);
+    await edit.close();
+    await utimes(big, before.atime, before.mtime);
+    expect((await scanDirectory(local, [], false, dest)).key).toBe(key);
+
+    const remote = localRemote();
+    const result = await (
+      await sandboxWith(remote)
+    ).files.uploadDirectory(local, dest, {
+      compress: false,
+    });
+    const sent = remote.calls.filter((call) => call.argv0 === "cwsandbox-upload-part");
+    expect(sent.map((call) => call.args[1])).toEqual(["000000", "000001"]);
+    expect(result.resumedBytes).toBe(0);
+    const digest = async (path: string) =>
+      createHash("sha256")
+        .update(await readFile(path))
+        .digest("hex");
+    expect(await digest(join(dest, "big.bin"))).toBe(await digest(big));
+  });
+
+  it("uploads a file dated before 1970 and keeps its mtime", async () => {
+    const { dest, local } = await dirs();
+    await writeFile(join(local, "old.txt"), "old");
+    // A Date, since some platforms read a negative number of seconds as "now".
+    const old = new Date(-86400 * 1000);
+    await utimes(join(local, "old.txt"), old, old);
+    await (await sandboxWith(localRemote())).files.uploadDirectory(local, dest);
+    expect(await readFile(join(dest, "old.txt"), "utf8")).toBe("old");
+    expect((await stat(join(dest, "old.txt"))).mtimeMs).toBe(-86400 * 1000);
   });
 
   it("retries a part after a transient error and a checksum mismatch", async () => {

@@ -28,6 +28,7 @@ import {
   normalizeRemotePath,
   scanDirectory,
   symlinkEscapes,
+  tarHeader,
 } from "./directory-upload.js";
 
 // Shared with the Python SDK: same inputs must give the same key.
@@ -51,6 +52,59 @@ const KEY_VECTOR_MANIFEST =
   "f 644 5 1700000001 9:src/a.txt 0:\n" +
   "l 777 0 1700000002 8:src/link 5:a.txt\n";
 const KEY_VECTOR_KEY = "03894960432b2c9b57ee9b554541eda2";
+
+// Shared with the Python SDK: SHA256 of tarfile's PAX_FORMAT header for the same
+// entry, compared by `comparable` below.
+const header = (
+  kind: UploadEntry["kind"],
+  name: string,
+  mode: number,
+  size: number,
+  mtime: number,
+  target = "",
+): UploadEntry => ({ kind, mode, mtime, name, path: "", size, target });
+const HEADER_VECTORS: [string, UploadEntry, string][] = [
+  [
+    "file with a negative mtime",
+    header("f", "old.txt", 0o644, 5, -86400),
+    "9b82a1a64be400833626dbf0a096deb8d0348b4f44a7e013074484ea686edec3",
+  ],
+  [
+    "directory with a negative mtime",
+    header("d", "olddir", 0o755, 0, -1),
+    "6b95c9eda90906f9fd00f8d007f7779b4f1be381dc88a54c8179ed5b6cbfdd03",
+  ],
+  [
+    "long name, large size and negative mtime",
+    header("f", "n".repeat(120), 0o600, 8 ** 11, -2208988800),
+    "9bbbc777e781f3180248b9623ff6458d0954fa7137b7c629b87183343e2bdb34",
+  ],
+  [
+    "long link target and an mtime past the ustar field",
+    header("l", "lnk", 0o777, 0, 8 ** 11, "t".repeat(150)),
+    "937b8d284be3ac9a27af9d8778c3a586bf3b5eac2af314f8887eb00151b1cc0a",
+  ],
+  [
+    "largest mtime the ustar field holds",
+    header("f", "now.txt", 0o644, 3, 8 ** 11 - 1),
+    "ee1327dd81956cc96f8ef398421cb6cb003d4012d4a63eedc9818c0bc77d7a52",
+  ],
+];
+
+/**
+ * Recent Python releases leave devmajor/devminor empty for non-device members
+ * (older ones write zeros, as this SDK does; tar reads both the same), which
+ * also changes the checksum. Blank those fields in each header block and
+ * compare the rest.
+ */
+function comparable(bytes: Uint8Array): Uint8Array {
+  const out = new Uint8Array(bytes);
+  for (const offset of new Set([0, out.byteLength - 512])) {
+    out.fill(0, offset + 148, offset + 156);
+    out.fill(0, offset + 329, offset + 345);
+  }
+  return out;
+}
 
 // Shared with the Python SDK: [pattern, relative path, excluded].
 const EXCLUDE_VECTORS: [string, string, boolean][] = [
@@ -160,6 +214,21 @@ describe("directory upload manifest and excludes", () => {
     );
     expect(contentKey(KEY_VECTOR_ENTRIES, true)).toBe(KEY_VECTOR_KEY);
     expect(contentKey(KEY_VECTOR_ENTRIES, false)).not.toBe(KEY_VECTOR_KEY);
+  });
+
+  it.each(HEADER_VECTORS)("writes the same tar header as Python: %s", (_, entry, digest) => {
+    expect(
+      createHash("sha256")
+        .update(comparable(tarHeader(entry)))
+        .digest("hex"),
+    ).toBe(digest);
+  });
+
+  it("puts an mtime before 1970 in a PAX record after path and size", () => {
+    const bytes = tarHeader(header("f", "n".repeat(120), 0o600, 8 ** 11, -2208988800));
+    const pax = new TextDecoder().decode(bytes.subarray(512, 1024)).replace(/\0+$/, "");
+    expect(pax).toBe(`130 path=${"n".repeat(120)}\n19 size=8589934592\n21 mtime=-2208988800\n`);
+    expect(new TextDecoder().decode(bytes.subarray(1024 + 136, 1024 + 148))).toBe("00000000000\0");
   });
 
   it.each(EXCLUDE_VECTORS)("exclude %s on %s is %s", (pattern, relative, excluded) => {

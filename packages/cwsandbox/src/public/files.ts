@@ -113,8 +113,13 @@ export interface SandboxFiles {
    * `archive`, `preflight` (missing tools in `metadata.missing_tools`, or an
    * unwritable `remotePath`), `transfer`, `verify` (`remotePath` unchanged)
    * or `extract` (`remotePath` may be partly updated). The sandbox needs
-   * `/bin/sh`, `tar`, `sha256sum`, `head`, `wc`, `cat`, `mv`, `rm`, `mkdir`
-   * and, when compressing, `gzip`. Node.js only.
+   * `/bin/sh`, `tar`, `sha256sum`, `head`, `wc`, `cat`, `mv`, `rm`, `mkdir`,
+   * `touch` and, when compressing, `gzip`. Node.js only.
+   *
+   * Do not run two uploads into the same `remotePath` at once. Uploads of the
+   * same tree share one staging directory, which the first to finish removes,
+   * so the other fails with a misleading stage (for example `extract`,
+   * although it extracted nothing).
    */
   uploadDirectory(
     localPath: string,
