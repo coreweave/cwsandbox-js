@@ -31,6 +31,20 @@ describe("LogStream", () => {
     expect(controller.stream.offset).toBe("16");
   });
 
+  it("keeps characters split across entries in lines", async () => {
+    const controller = createLogStream("lines", createControls());
+    const lines = collect(controller.stream);
+
+    await controller.dispatch({ data: Uint8Array.of(0x63, 0x61, 0x66, 0xc3), type: "data" });
+    await controller.dispatch({
+      data: Uint8Array.of(0xa9, 0x0a, 0x6e, 0x65, 0x78, 0x74, 0xe2, 0x82),
+      type: "data",
+    });
+    await controller.dispatch({ type: "complete" });
+
+    await expect(lines).resolves.toEqual(["café\n", "next\ufffd"]);
+  });
+
   it("flushes long newline-free output", async () => {
     const controller = createLogStream("lines", createControls());
     const lines = collect(controller.stream);

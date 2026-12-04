@@ -75,6 +75,9 @@ export function createLogStream(
 
 class StreamingLogStream {
   private readonly queue = new AsyncQueue<string | LogEntry | LogRawChunk>();
+  // An entry can end inside a multi-byte character; the decoder holds those
+  // bytes until the next entry.
+  private readonly lineDecoder = new TextDecoder();
   private buffer = "";
   private bufferBytes = 0;
   private bufferMetadata: Omit<LogEntry, "line"> = {};
@@ -182,7 +185,7 @@ class StreamingLogStream {
   }
 
   private async handleLineData(event: LogStreamDataEvent): Promise<void> {
-    const text = textDecoder.decode(event.data);
+    const text = this.lineDecoder.decode(event.data, { stream: true });
     this.buffer += text;
     this.bufferBytes += event.data.byteLength;
     this.bufferMetadata = metadataFromEvent(event);
@@ -210,6 +213,7 @@ class StreamingLogStream {
   }
 
   private async flushRemainder(): Promise<void> {
+    this.buffer += this.lineDecoder.decode();
     if (this.buffer === "") {
       return;
     }
