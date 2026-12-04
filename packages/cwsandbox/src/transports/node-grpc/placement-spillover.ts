@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-PackageName: cwsandbox
 
+import { createHash } from "node:crypto";
+
 import { RpcError } from "@protobuf-ts/runtime-rpc";
 
 import {
@@ -9,6 +11,7 @@ import {
   CWSANDBOX_RUNNER_OVERLOADED,
   CWSANDBOX_RUNNER_UNAVAILABLE,
 } from "../../internal/error-info.js";
+import type { PlacementMode } from "../../public/sandbox.js";
 import type { StartSandboxRequest } from "../../transport/types.js";
 import { parseStatusDetailsFromMetadata } from "./error-info.js";
 
@@ -49,11 +52,40 @@ function isSpilloverEligible(error: unknown): boolean {
     : SPILLOVER_CODES.has(error.code);
 }
 
+/** Fixed namespace for the UUIDv5 spill request IDs below. */
+const SPILL_REQUEST_ID_NAMESPACE = Buffer.from("11f06f3189d74e4a833475f88d6802ce", "hex");
+
+/**
+ * Request ID for the spill attempt when the caller set `requestId`. The server
+ * would refuse a second placement under the caller's ID as a conflicting
+ * request, so the spill needs its own. It is derived (a UUIDv5 of the mode and
+ * the caller's ID), not random, so a caller that retries create with the same
+ * `requestId` after an ambiguous spill sends the same spill ID again and the
+ * server can return that sandbox instead of creating another.
+ */
+function spillRequestId(requestId: string, mode: PlacementMode): string {
+  const hash = createHash("sha1")
+    .update(SPILL_REQUEST_ID_NAMESPACE)
+    .update(`${mode}\n${requestId}`)
+    .digest();
+  hash[6] = ((hash[6] ?? 0) & 0x0f) | 0x50;
+  hash[8] = ((hash[8] ?? 0) & 0x3f) | 0x80;
+  const hex = hash.subarray(0, 16).toString("hex");
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20, 32),
+  ].join("-");
+}
+
 /**
  * Runs `create` once per placement attempt: the first mode, then the other
  * mode once if the first cannot place the sandbox. `timeoutMs` is one deadline
- * across both attempts. `create` must build a new request body (and request
- * ID) on each call.
+ * across both attempts. `create` must build a new request body on each call;
+ * without a caller `requestId` each body gets a new random request ID, and
+ * with one the spill attempt gets `spillRequestId`.
  */
 export async function createWithPlacementSpillover<T>(
   request: StartSandboxRequest,
@@ -93,6 +125,9 @@ export async function createWithPlacementSpillover<T>(
     return await create({
       ...request,
       placementMode: second,
+      ...(request.requestId === undefined
+        ? {}
+        : { requestId: spillRequestId(request.requestId, second) }),
       ...(second === "serverless" ? { runnerIds: [] } : {}),
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
     });

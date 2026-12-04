@@ -9,6 +9,8 @@
  * backend rejects that as runner unavailability, which spills to serverless.
  */
 
+import { randomUUID } from "node:crypto";
+
 import {
   CWSandboxUnavailableError,
   type SandboxClient,
@@ -91,6 +93,39 @@ describeWithCredentials("live placement smoke", { sequential: true }, () => {
       await expect(
         startAndExec({ ...pinned, placementSpillover: "cks_then_serverless" }),
       ).resolves.toEqual({ exitCode: 0, status: "running" });
+    },
+    testTimeoutMs,
+  );
+
+  it.skipIf(!hasCksSmoke)(
+    "returns the same sandbox when a create that spilled is repeated with its requestId",
+    async () => {
+      const options = {
+        maxLifetimeSeconds,
+        placementMode: "cks",
+        placementSpillover: "cks_then_serverless",
+        requestId: randomUUID(),
+        runnerIds: [missingRunnerId],
+      } as const;
+      let tags: string[] = [];
+
+      await withDedicatedTaggedSandbox(
+        client,
+        {
+          create: (tag) => {
+            tags = [tag];
+            return client.create({ ...options, tags });
+          },
+        },
+        async (sandbox) => {
+          const again = await client.create({ ...options, tags });
+          console.log("spilled create repeated", {
+            first: sandbox.sandboxId,
+            second: again.sandboxId,
+          });
+          expect(again.sandboxId).toBe(sandbox.sandboxId);
+        },
+      );
     },
     testTimeoutMs,
   );

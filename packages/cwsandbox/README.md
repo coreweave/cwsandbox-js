@@ -1462,6 +1462,13 @@ spills.
 Each mode gets its own `createRetryBudgetMs`, so capacity retries in the first
 mode run before the spill. `timeoutMs` is one deadline for both attempts.
 
+With a `requestId` (see [Request IDs](#request-ids)), the first mode and its
+capacity retries use your key, and the spill uses a key derived from it. A
+retry with the same `requestId` after an ambiguous spill error sends the same
+derived key, so it gets back the sandbox the spill may have created. If the
+first mode has room by then, that retry places a new sandbox there instead, and
+the one the spill created may also exist.
+
 ```ts
 const sandbox = await client.create({
   createRetryBudgetMs: 30_000,

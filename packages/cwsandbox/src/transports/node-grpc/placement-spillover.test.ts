@@ -312,6 +312,75 @@ describe("placement spillover budgets", () => {
   });
 });
 
+describe("placement spillover with a caller-owned requestId", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const spill = (requestId: string): SandboxRunOptions =>
+    noWait({ placementSpillover: "cks_then_serverless", requestId });
+
+  it("keeps the caller's ID through first-mode retries and gives the spill its own ID", async () => {
+    vi.useFakeTimers();
+    const busy = () => rejection("RESOURCE_EXHAUSTED", CAPACITY_EXHAUSTED, { retrySeconds: 1 });
+    const grpc = grpcClient([busy(), busy(), busy(), "ok"]);
+
+    const created = grpc.client.create({ ...spill("job-42"), createRetryBudgetMs: 1_500 });
+    await vi.runAllTimersAsync();
+    await created;
+
+    expect(modes(grpc.bodies)).toEqual([
+      SandboxMode.CKS,
+      SandboxMode.CKS,
+      SandboxMode.SERVERLESS,
+      SandboxMode.SERVERLESS,
+    ]);
+    expect(grpc.bodies.map((body) => body.requestId)).toEqual([
+      "job-42",
+      "job-42",
+      grpc.bodies[2]?.requestId,
+      grpc.bodies[2]?.requestId,
+    ]);
+    expect(grpc.bodies[2]?.requestId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(grpc.bodies[2]?.requestId).not.toBe("job-42");
+  });
+
+  it("sends the same spill ID when the caller retries after an ambiguous spill", async () => {
+    const busy = () => rejection("RESOURCE_EXHAUSTED", CAPACITY_EXHAUSTED);
+    const grpc = grpcClient([busy(), rejection("DEADLINE_EXCEEDED"), busy(), "ok"]);
+
+    // The spill attempt times out: the server may or may not have created it.
+    await expect(grpc.client.create(spill("job-42"))).rejects.toBeInstanceOf(
+      CWSandboxTransportError,
+    );
+    // The caller's retry spills again with the same ID, so the server can
+    // return that sandbox instead of creating a second one.
+    await grpc.client.create(spill("job-42"));
+
+    expect(modes(grpc.bodies)).toEqual([
+      SandboxMode.CKS,
+      SandboxMode.SERVERLESS,
+      SandboxMode.CKS,
+      SandboxMode.SERVERLESS,
+    ]);
+    const ids = grpc.bodies.map((body) => body.requestId);
+    expect(ids[0]).toBe("job-42");
+    expect(ids[2]).toBe("job-42");
+    expect(ids[1]).not.toBe("job-42");
+    expect(ids[3]).toBe(ids[1]);
+  });
+
+  it("derives a different spill ID for a different caller ID", async () => {
+    const busy = () => rejection("RESOURCE_EXHAUSTED", CAPACITY_EXHAUSTED);
+    const grpc = grpcClient([busy(), "ok", busy(), "ok"]);
+
+    await grpc.client.create(spill("job-42"));
+    await grpc.client.create(spill("job-43"));
+
+    expect(grpc.bodies[1]?.requestId).not.toBe(grpc.bodies[3]?.requestId);
+  });
+});
+
 describe("placement validation", () => {
   const compose = new TextEncoder().encode("services:\n  main:\n    image: alpine\n");
 
