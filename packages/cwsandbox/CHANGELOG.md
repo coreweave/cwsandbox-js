@@ -6,6 +6,25 @@ SPDX-PackageName: cwsandbox
 
 # Changelog
 
+## [1.3.0](https://github.com/coreweave/cwsandbox-js/compare/v1.2.0...v1.3.0) (2026-12-04)
+
+
+### Features
+
+* **cwsandbox:** accept a caller-owned requestId on create and run ([#111](https://github.com/coreweave/cwsandbox-js/issues/111)) ([388ce62](https://github.com/coreweave/cwsandbox-js/commit/388ce620f5a71ba24f392cc3cddff151f47465a0))
+* **cwsandbox:** add files.uploadDirectory with resumable parts ([#110](https://github.com/coreweave/cwsandbox-js/issues/110)) ([d4b1fca](https://github.com/coreweave/cwsandbox-js/commit/d4b1fcab3dc5a974bf7755f5de46596ae96f56eb))
+* **cwsandbox:** add headlessServices create option ([#118](https://github.com/coreweave/cwsandbox-js/issues/118)) ([19fc7ec](https://github.com/coreweave/cwsandbox-js/commit/19fc7ec22e9ec2ed325df6efcaf376f6b3d510ef))
+* **cwsandbox:** add per-client custom auth to the Node client ([#115](https://github.com/coreweave/cwsandbox-js/issues/115)) ([f39e132](https://github.com/coreweave/cwsandbox-js/commit/f39e13204cdfc16db11aaa6aad97d9b87a1f72d2))
+* **cwsandbox:** add placement mode and spillover on create ([#122](https://github.com/coreweave/cwsandbox-js/issues/122)) ([d803ecf](https://github.com/coreweave/cwsandbox-js/commit/d803ecf5c2e006bd54a27733cfa9de50162aa9ca))
+* **cwsandbox:** add runner discovery and snapshot bucket config ([#119](https://github.com/coreweave/cwsandbox-js/issues/119)) ([ea3e3b5](https://github.com/coreweave/cwsandbox-js/commit/ea3e3b59a2a0b1b15cf9683acd5aa00eab1aca34))
+* **cwsandbox:** support stop({ snapshotOnStop }) ([#120](https://github.com/coreweave/cwsandbox-js/issues/120)) ([7aecffe](https://github.com/coreweave/cwsandbox-js/commit/7aecffe83e19c3dbfd81efd1b703b5a0e9f014b6))
+* **errors:** give snapshot errors a shared base class and snapshot ID ([#106](https://github.com/coreweave/cwsandbox-js/issues/106)) ([c1b1185](https://github.com/coreweave/cwsandbox-js/commit/c1b118582b72cbb432b2b4e4db74aa3a70f83c5a))
+
+
+### Bug Fixes
+
+* **cwsandbox:** stop files.writeStream hanging when the stream ends mid-write ([#123](https://github.com/coreweave/cwsandbox-js/issues/123)) ([70e459c](https://github.com/coreweave/cwsandbox-js/commit/70e459c8f9dfc0dea02e39cb93b7a01bcc1c6b1b))
+
 ## [1.2.0](https://github.com/coreweave/cwsandbox-js/compare/v1.1.0...v1.2.0) (2026-12-04)
 
 
