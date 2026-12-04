@@ -51,7 +51,9 @@ import {
   shouldSkipHttpsRequestTimeouts,
   shouldSkipHttpsShareToken,
   shouldSkipTlsPassthrough,
+  resolveExitCode,
   startOptionsForDnsNameEgress,
+  startOptionsForLockedNetwork,
   startOptionsForNoInternetNetwork,
   testTimeoutMs,
   tlsPassthroughServerScript,
@@ -1303,6 +1305,56 @@ describeWithCredentials("live CWSandbox smoke", { sequential: true }, () => {
             expect(result.stdout).not.toContain("CONNECTED");
           },
         );
+      },
+      testTimeoutMs,
+    );
+
+    it(
+      "still resolves names with denyEgress alone",
+      async (ctx) => {
+        const sandbox = await client.create({
+          ...startOptionsForNoInternetNetwork(),
+          tags: [uniqueSmokeTag()],
+        });
+        try {
+          await sandbox.wait();
+          if (sandbox.effectiveDnsEgress === "deny") {
+            ctx.skip("runner policy already denies DNS egress by default");
+            return;
+          }
+          expect(sandbox.effectiveDnsEgress).toBe("allow");
+          expect(await resolveExitCode(sandbox, DNS_EGRESS_UNGRANTED)).toBe(0);
+        } finally {
+          await sandbox.delete({ missingOk: true });
+        }
+      },
+      testTimeoutMs,
+    );
+
+    it(
+      "blocks name lookups with dnsEgress deny",
+      async (ctx) => {
+        let locked: Sandbox | undefined;
+        try {
+          locked = await client.create({
+            ...startOptionsForLockedNetwork(),
+            tags: [uniqueSmokeTag()],
+          });
+        } catch (error) {
+          if (shouldSkipDnsEgress(error)) {
+            ctx.skip(`no runner can enforce dnsEgress deny: ${String(error)}`);
+            return;
+          }
+          throw error;
+        }
+
+        try {
+          await locked.wait();
+          expect(locked.effectiveDnsEgress).toBe("deny");
+          expect(await resolveExitCode(locked, DNS_EGRESS_UNGRANTED)).not.toBe(0);
+        } finally {
+          await locked.delete({ missingOk: true });
+        }
       },
       testTimeoutMs,
     );
