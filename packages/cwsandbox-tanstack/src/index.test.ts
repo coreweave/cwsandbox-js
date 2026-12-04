@@ -285,6 +285,12 @@ function createTrackingClient(): TrackingClient {
     async listSnapshots() {
       throw new Error("listSnapshots not used in these tests.");
     },
+    async getSnapshotBucketConfig() {
+      throw new Error("getSnapshotBucketConfig not used in these tests.");
+    },
+    async setSnapshotBucketConfig() {
+      throw new Error("setSnapshotBucketConfig not used in these tests.");
+    },
     async withSandbox(_commandOrCallback, _callbackOrOptions) {
       throw new Error("withSandbox not used in these tests.");
     },
@@ -338,6 +344,12 @@ function createTrackingClient(): TrackingClient {
     },
     async waitUntilVolumeReady() {
       throw new Error("waitUntilVolumeReady not used in these tests.");
+    },
+    async listRunners() {
+      throw new Error("listRunners not used in these tests.");
+    },
+    async getRunner() {
+      throw new Error("getRunner not used in these tests.");
     },
   };
 

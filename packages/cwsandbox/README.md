@@ -170,7 +170,8 @@ pnpm --dir examples/tanstack typecheck
   `wait({ targetStatus: "terminal" })` to observe completion without sending Stop.
 - `sandbox.snapshot()` archives the scratch volume and waits until READY (default 600s).
   Snapshots outlive sandbox stop/delete; `client.deleteSnapshot(id, { missingOk: true })`
-  removes them.
+  removes them. `client.getSnapshotBucketConfig` / `setSnapshotBucketConfig` read and
+  set the organization's snapshot bucket.
 - `sandbox.updateNetwork(network)` changes a running sandbox's network rules.
   `client.createNetworkConfig` / `getNetworkConfig` / `listNetworkConfigs` /
   `updateNetworkConfig` / `deleteNetworkConfig` manage reusable NetworkConfigs.
@@ -179,6 +180,8 @@ pnpm --dir examples/tanstack typecheck
 - `client.createVolume` / `getVolume` / `listVolumes` / `updateVolume` / `validateVolume` /
   `deleteVolume` / `waitUntilVolumeReady` manage Volumes; mount one with
   `volumes: [{ name, volumeId, mountPath }]`.
+- `client.listRunners` / `getRunner` list the runners your organization can use and their
+  capabilities.
 
 ## Direct sandbox connections
 
@@ -706,6 +709,16 @@ try {
   }
   throw error;
 }
+```
+
+Snapshots are written to an organization-wide bucket that CoreWeave manages unless an
+admin sets the organization's own. `getSnapshotBucketConfig()` reads the setting;
+`setSnapshotBucketConfig({ bucketName, region })` replaces it for everyone in the
+organization (admin only), and `bucketName: ""` switches back to the managed bucket.
+
+```ts
+const bucket = await client.getSnapshotBucketConfig();
+console.log(bucket.mode, bucket.effectiveBucketName); // "cw_managed" | "bring_your_own"
 ```
 
 `isSnapshotError` recognizes snapshot-specific failures across existing error
@@ -1367,6 +1380,37 @@ await client.run(["python"], {
   runnerIds: ["runner-1"],
 });
 ```
+
+### Runner Discovery
+
+`listRunners` returns every runner visible to your organization, across all pages.
+`runnerGroupId`, `gpuType`, `architecture`, `healthyOnly`, and `serviceVisibility` filter on
+the server. `includeResources: true` adds live `resources` for runners your organization
+owns; shared runners (`isShared`) never report them and report `0` for the `max*`
+capacity fields. The `minAvailable*` filters run client-side on `resources`, turn on
+`includeResources`, and drop runners without it. Capacity values are reported ceilings
+and availability, not a promise that a sandbox will fit.
+
+```ts
+const runners = await client.listRunners({
+  healthyOnly: true,
+  minAvailableCpuMillicores: 2_000,
+  serviceVisibility: "public",
+});
+
+const owned = runners.find((runner) => !runner.isShared);
+if (owned !== undefined) {
+  const runner = await client.getRunner(owned.runnerId, {
+    organizationId: owned.organizationId,
+  });
+  console.log(runner.maxCpuMillicores, runner.resources?.availableMemoryBytes);
+  await client.run(["python"], { runnerIds: [runner.runnerId] });
+}
+```
+
+A runner ID is unique only within its organization, so `getRunner` takes the
+`organizationId` from `listRunners`. It always asks for live resources and throws
+`CWSandboxNotFoundError` (reason `CWSANDBOX_RUNNER_NOT_FOUND`) for an unknown runner.
 
 ## Templates
 

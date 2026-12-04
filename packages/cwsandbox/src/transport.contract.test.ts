@@ -12,11 +12,13 @@ import type {
   LogStream,
   ProcessResult,
   PurgeOptions,
+  RequestOptions,
 } from "./index.js";
 import {
   createCommandProcess,
   createFakeFileAdapter,
   createFakeNetworkConfig,
+  createFakeRunner,
   createFakeSnapshot,
   createFakeVolume,
   createLogStream,
@@ -36,8 +38,10 @@ import type {
   ExecRequest,
   GetBuildLogsRequest,
   GetNetworkConfigRequest,
+  GetRunnerRequest,
   GetSandboxRequest,
   ListNetworkConfigsRequest,
+  ListRunnersRequest,
   StartCommandRequest,
   StartShellRequest,
   StartSandboxFromFileRequest,
@@ -50,6 +54,7 @@ import type {
   DeleteVolumeRequest,
   GetVolumeRequest,
   ListVolumesRequest,
+  UpdateSnapshotBucketConfigRequest,
   UpdateVolumeRequest,
   ValidateVolumeRequest,
 } from "./transport/types.js";
@@ -64,7 +69,11 @@ interface TransportCalls {
   readonly delete: DeleteSandboxRequest[];
   readonly deleteNetworkConfig: DeleteNetworkConfigRequest[];
   readonly getNetworkConfig: GetNetworkConfigRequest[];
+  readonly getRunner: GetRunnerRequest[];
+  readonly getSnapshotBucketConfig: RequestOptions[];
+  readonly updateSnapshotBucketConfig: UpdateSnapshotBucketConfigRequest[];
   readonly listNetworkConfigs: ListNetworkConfigsRequest[];
+  readonly listRunners: ListRunnersRequest[];
   readonly updateNetworkConfig: UpdateNetworkConfigRequest[];
   readonly createVolume: CreateVolumeRequest[];
   readonly deleteVolume: DeleteVolumeRequest[];
@@ -257,6 +266,49 @@ describe("SandboxTransport contract", () => {
     });
   });
 
+  it("routes runner discovery and applies capacity filters client-side", async () => {
+    const { calls, transport, fileAdapter } = createContractTransport();
+    const client = new SandboxClient({ fileAdapter, transport });
+
+    const runners = await client.listRunners({
+      gpuType: "A100",
+      healthyOnly: true,
+      minAvailableCpuMillicores: 1_000,
+      serviceVisibility: "public",
+    });
+    const runner = await client.getRunner("runner-1", { organizationId: "org-2", timeoutMs: 50 });
+
+    expect(expectSingle(calls.listRunners)).toMatchObject({
+      gpuType: "A100",
+      healthyOnly: true,
+      includeResources: true,
+      serviceVisibility: "public",
+    });
+    expect(runners.map((row) => row.runnerId)).toEqual(["runner-1"]);
+    expect(expectSingle(calls.getRunner)).toMatchObject({
+      organizationId: "org-2",
+      runnerId: "runner-1",
+    });
+    expect(runner.organizationId).toBe("org-2");
+  });
+
+  it("routes snapshot bucket config reads and full replacements", async () => {
+    const { calls, transport, fileAdapter } = createContractTransport();
+    const client = new SandboxClient({ fileAdapter, transport });
+
+    const current = await client.getSnapshotBucketConfig({ timeoutMs: 40 });
+    const updated = await client.setSnapshotBucketConfig({ bucketName: "org-fss" });
+    await client.setSnapshotBucketConfig({ bucketName: "", region: "" });
+
+    expect(current.mode).toBe("cw_managed");
+    expect(updated).toMatchObject({ bucketName: "org-fss", mode: "bring_your_own" });
+    expect(calls.getSnapshotBucketConfig).toHaveLength(1);
+    expect(calls.updateSnapshotBucketConfig).toEqual([
+      expect.objectContaining({ bucketName: "org-fss", region: "" }),
+      expect.objectContaining({ bucketName: "", region: "" }),
+    ]);
+  });
+
   it("routes runFromFile through startFromFile with raw file bytes", async () => {
     const { calls, transport, fileAdapter } = createContractTransport();
     const client = new SandboxClient({ fileAdapter, transport });
@@ -365,7 +417,11 @@ function createContractTransport(): {
     updateVolume: [],
     validateVolume: [],
     getNetworkConfig: [],
+    getRunner: [],
+    getSnapshotBucketConfig: [],
+    updateSnapshotBucketConfig: [],
     listNetworkConfigs: [],
+    listRunners: [],
     updateNetworkConfig: [],
     exec: [],
     get: [],
@@ -412,6 +468,14 @@ function createContractTransport(): {
       async deleteFileSystemSnapshot() {
         return undefined;
       },
+      async getSnapshotBucketConfig(request) {
+        calls.getSnapshotBucketConfig.push(request);
+        return { mode: "cw_managed" };
+      },
+      async updateSnapshotBucketConfig(request) {
+        calls.updateSnapshotBucketConfig.push(request);
+        return { bucketName: request.bucketName, mode: "bring_your_own", region: request.region };
+      },
       async createNetworkConfig(request) {
         calls.createNetworkConfig.push(request);
         return createFakeNetworkConfig(request.networkConfigId);
@@ -453,6 +517,26 @@ function createContractTransport(): {
       async validateVolume(request) {
         calls.validateVolume.push(request);
         return createFakeVolume(request.volumeId);
+      },
+      async listRunners(request) {
+        calls.listRunners.push(request);
+        return {
+          runners: [
+            createFakeRunner("runner-1", {
+              resources: {
+                availableCpuMillicores: 2_000,
+                availableMemoryBytes: 1024,
+                availableGpuCount: 0,
+                runningSandboxes: 1,
+              },
+            }),
+            createFakeRunner("runner-shared", { isShared: true }),
+          ],
+        };
+      },
+      async getRunner(request) {
+        calls.getRunner.push(request);
+        return createFakeRunner(request.runnerId, { organizationId: request.organizationId });
       },
       async exec(request): Promise<ProcessResult> {
         calls.exec.push(request);

@@ -9,6 +9,8 @@ import type {
   ProcessResult,
   TerminalSession,
 } from "../../public/commands.js";
+import type { RequestOptions } from "../../public/common.js";
+import type { RunnerInfo } from "../../public/discovery.js";
 import type { LogEntryStream, LogRawStream, LogStream } from "../../public/logs.js";
 import type { NetworkConfigResult } from "../../public/network-config.js";
 import type {
@@ -20,6 +22,7 @@ import type {
   PurgeResult,
   StartSandboxResult,
 } from "../../public/sandbox.js";
+import type { FileSystemSnapshotBucketConfig } from "../../public/snapshot-bucket.js";
 import type { VolumeResult } from "../../public/volume.js";
 import type { SandboxTransport } from "../../transport.js";
 import type {
@@ -33,11 +36,14 @@ import type {
   GetBuildLogsResult,
   GetFileSystemSnapshotRequest,
   GetNetworkConfigRequest,
+  GetRunnerRequest,
   GetSandboxRequest,
   ListFileSystemSnapshotsRequest,
   ListFileSystemSnapshotsResult,
   ListNetworkConfigsRequest,
   ListNetworkConfigsResult,
+  ListRunnersRequest,
+  ListRunnersResult,
   StartSandboxFromFileRequest,
   StartSandboxFromTemplateRequest,
   StartCommandRequest,
@@ -52,6 +58,7 @@ import type {
   GetVolumeRequest,
   ListVolumesRequest,
   ListVolumesResult,
+  UpdateSnapshotBucketConfigRequest,
   UpdateVolumeRequest,
   ValidateVolumeRequest,
 } from "../../transport/types.js";
@@ -59,6 +66,10 @@ import { createGrpcClients, type GrpcClients, type GrpcMetadata } from "./channe
 import { startGrpcCommand } from "./command-stream.js";
 import { DirectDataPlane, type DirectDataPlaneLease } from "./direct-data-plane.js";
 import { isGrpcUnavailable, isRunnerShardRetiringError } from "./errors.js";
+import {
+  GetAvailableRunnerRequest,
+  RunnerView,
+} from "./generated/coreweave/sandbox/v1/discovery.js";
 import {
   DeleteNetworkConfigRequest as ProtoDeleteNetworkConfigRequest,
   GetNetworkConfigRequest as ProtoGetNetworkConfigRequest,
@@ -74,6 +85,10 @@ import {
   SandboxDataPermission,
 } from "./generated/coreweave/sandbox/v1/sandbox.js";
 import {
+  GetFileSystemSnapshotBucketConfigRequest,
+  UpdateFileSystemSnapshotBucketConfigRequest,
+} from "./generated/coreweave/sandbox/v1/settings.js";
+import {
   DeleteVolumeRequest as ProtoDeleteVolumeRequest,
   GetVolumeRequest as ProtoGetVolumeRequest,
   ValidateVolumeRequest as ProtoValidateVolumeRequest,
@@ -86,6 +101,7 @@ import {
   toProtoCreateRequest,
   toProtoDeleteRequest,
   toProtoExecRequest,
+  toProtoListAvailableRunnersRequest,
   toProtoListSandboxesRequest,
   toProtoUpdateNetworkConfigRequest,
   toProtoCreateVolumeRequest,
@@ -97,6 +113,8 @@ import {
   toSdkListSandboxesResult,
   toSdkNetworkConfig,
   toSdkProcessResult,
+  toSdkRunner,
+  toSdkSnapshotBucketConfig,
   toSdkVolume,
   toSdkStartSandboxResult,
 } from "./mappers.js";
@@ -116,13 +134,17 @@ export class GrpcSandboxTransport implements SandboxTransport {
   public readonly clients: GrpcClients;
   public readonly directDataPlane: DirectDataPlane;
   private readonly client: GrpcClients["client"];
+  private readonly discoveryClient: GrpcClients["discoveryClient"];
   private readonly networkConfigClient: GrpcClients["networkConfigClient"];
+  private readonly settingsClient: GrpcClients["settingsClient"];
   private readonly volumeClient: GrpcClients["volumeClient"];
 
   public constructor(options: GrpcSandboxTransportOptions) {
     this.clients = createGrpcClients(options);
     this.client = this.clients.client;
+    this.discoveryClient = this.clients.discoveryClient;
     this.networkConfigClient = this.clients.networkConfigClient;
+    this.settingsClient = this.clients.settingsClient;
     this.volumeClient = this.clients.volumeClient;
     this.directDataPlane = new DirectDataPlane(this.client);
   }
@@ -352,6 +374,42 @@ export class GrpcSandboxTransport implements SandboxTransport {
     );
   }
 
+  public async getSnapshotBucketConfig(
+    request: RequestOptions,
+  ): Promise<FileSystemSnapshotBucketConfig> {
+    const response = await withGrpcErrorMapping(
+      "Get file-system snapshot bucket config",
+      () =>
+        this.settingsClient.getFileSystemSnapshotBucketConfig(
+          GetFileSystemSnapshotBucketConfigRequest.create(),
+          toRpcOptions(request),
+        ).response,
+    );
+
+    return toSdkSnapshotBucketConfig(response);
+  }
+
+  /** No update mask: the server replaces the whole config. */
+  public async updateSnapshotBucketConfig(
+    request: UpdateSnapshotBucketConfigRequest,
+  ): Promise<FileSystemSnapshotBucketConfig> {
+    const response = await withGrpcErrorMapping(
+      "Set file-system snapshot bucket config",
+      () =>
+        this.settingsClient.updateFileSystemSnapshotBucketConfig(
+          UpdateFileSystemSnapshotBucketConfigRequest.create({
+            fileSystemSnapshotBucketConfig: {
+              bucketName: request.bucketName,
+              region: request.region,
+            },
+          }),
+          toRpcOptions(request),
+        ).response,
+    );
+
+    return toSdkSnapshotBucketConfig(response);
+  }
+
   public async createNetworkConfig(
     request: CreateNetworkConfigRequest,
   ): Promise<NetworkConfigResult> {
@@ -511,6 +569,39 @@ export class GrpcSandboxTransport implements SandboxTransport {
     );
 
     return toSdkVolume(response);
+  }
+
+  public async listRunners(request: ListRunnersRequest): Promise<ListRunnersResult> {
+    const response = await withGrpcErrorMapping(
+      "List runners",
+      () =>
+        this.discoveryClient.listAvailableRunners(
+          toProtoListAvailableRunnersRequest(request),
+          toRpcOptions(request),
+        ).response,
+    );
+
+    return {
+      runners: response.runners.map(toSdkRunner),
+      ...(response.nextPageToken === "" ? {} : { nextPageToken: response.nextPageToken }),
+    };
+  }
+
+  public async getRunner(request: GetRunnerRequest): Promise<RunnerInfo> {
+    const response = await withGrpcErrorMapping(
+      "Get runner",
+      () =>
+        this.discoveryClient.getAvailableRunner(
+          GetAvailableRunnerRequest.create({
+            organizationId: request.organizationId,
+            runnerId: request.runnerId,
+            view: RunnerView.FULL,
+          }),
+          toRpcOptions(request),
+        ).response,
+    );
+
+    return toSdkRunner(response);
   }
 
   public async exec(request: ExecRequest): Promise<ProcessResult> {

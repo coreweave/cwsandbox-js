@@ -31,6 +31,7 @@
     "https-share-token": "tsx https-share-token.ts",
     "tls-passthrough": "tsx tls-passthrough.ts",
     "network-config": "tsx network-config.ts",
+    "runner-discovery": "tsx runner-discovery.ts",
     "typecheck": "tsc --noEmit --project tsconfig.json",
     "volumes": "tsx volumes.ts"
   },

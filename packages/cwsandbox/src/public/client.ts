@@ -6,6 +6,7 @@
 import type { SandboxList } from "../runtime/sandbox-list.js";
 import type { CommandInput } from "./commands.js";
 import type { RequestOptions } from "./common.js";
+import type { GetRunnerOptions, ListRunnersOptions, RunnerInfo } from "./discovery.js";
 import type {
   CreateNetworkConfigOptions,
   DeleteNetworkConfigOptions,
@@ -33,6 +34,10 @@ import type {
   SandboxRunFromTemplateOptions,
   SandboxRunOptions,
 } from "./sandbox.js";
+import type {
+  FileSystemSnapshotBucketConfig,
+  SetSnapshotBucketConfigOptions,
+} from "./snapshot-bucket.js";
 import type {
   CreateVolumeOptions,
   DeleteVolumeOptions,
@@ -104,6 +109,16 @@ export interface SandboxClient {
   getSnapshot(snapshotId: string, options?: RequestOptions): Promise<FileSystemSnapshotResult>;
   listSnapshots(options?: ListSnapshotsOptions): Promise<readonly FileSystemSnapshotResult[]>;
   deleteSnapshot(snapshotId: string, options?: DeleteSnapshotOptions): Promise<void>;
+  /** Read the organization's snapshot bucket settings. */
+  getSnapshotBucketConfig(options?: RequestOptions): Promise<FileSystemSnapshotBucketConfig>;
+  /**
+   * Replace the organization's snapshot bucket settings, for every user in the
+   * organization. Admin only. `bucketName: ""` switches back to the
+   * CoreWeave-managed bucket.
+   */
+  setSnapshotBucketConfig(
+    options: SetSnapshotBucketConfigOptions,
+  ): Promise<FileSystemSnapshotBucketConfig>;
   /**
    * Create a reusable NetworkConfig. Bind it with
    * `create({ networkConfigId })`; one sandbox at a time.
@@ -163,6 +178,16 @@ export interface SandboxClient {
     volumeId: string,
     options?: WaitUntilVolumeReadyOptions,
   ): Promise<VolumeResult>;
+  /**
+   * Lists every page of runners visible to your organization. Filters other
+   * than `minAvailable*` are applied by the server.
+   */
+  listRunners(options?: ListRunnersOptions): Promise<readonly RunnerInfo[]>;
+  /**
+   * Gets one runner with live resources when your organization owns it.
+   * Throws `CWSandboxNotFoundError` when the runner is unknown or not visible.
+   */
+  getRunner(runnerId: string, options: GetRunnerOptions): Promise<RunnerInfo>;
   /**
    * Starts a sandbox like `create` / `run` and always stops it after the
    * callback returns or throws. A readiness failure (including abort or

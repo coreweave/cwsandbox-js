@@ -61,6 +61,7 @@ One workspace package with self-contained scripts (same deps). Typecheck is part
 | `tls-passthrough.ts`        | public TLS passthrough + SNI GET              | `pnpm --dir examples/sdk tls-passthrough`                    |
 | `network-config.ts`         | live network update + reusable NetworkConfig  | `pnpm --dir examples/sdk network-config`                     |
 | `volumes.ts`                | managed Volume shared by two sandboxes        | `pnpm --dir examples/sdk volumes`                            |
+| `runner-discovery.ts`       | `listRunners` filters + `getRunner`           | `pnpm --dir examples/sdk runner-discovery`                   |
 
 Typecheck (also covered by root `pnpm check`):
 
@@ -82,7 +83,6 @@ later issue-filing pass — do not add stub scripts until the SDK surface exists
 
 | Deferred              | Python analog                                                        | Notes                                |
 | --------------------- | -------------------------------------------------------------------- | ------------------------------------ |
-| Discovery             | `discover_infrastructure.py`                                         | runners / profiles                   |
 | Session multi-sandbox | `session_adopt_orphans.py`, Session usage in `multiple_sandboxes.py` | JS uses client + tags today          |
 | RemoteFunction        | `function_decorator.py`                                              | `@session.function()`                |
 | S3 mounts             | Python `s3_mount` start option                                       |                                      |

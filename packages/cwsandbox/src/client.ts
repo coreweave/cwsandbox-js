@@ -23,6 +23,7 @@ import type { SandboxClient as SandboxClientInterface } from "./public/client.js
 import type { CommandInput } from "./public/commands.js";
 import type { RequestOptions } from "./public/common.js";
 import type { DataPlaneMode } from "./public/data-plane.js";
+import type { GetRunnerOptions, ListRunnersOptions, RunnerInfo } from "./public/discovery.js";
 import type {
   CreateNetworkConfigOptions,
   DeleteNetworkConfigOptions,
@@ -52,6 +53,10 @@ import type {
   SandboxRunOptions,
 } from "./public/sandbox.js";
 import type {
+  FileSystemSnapshotBucketConfig,
+  SetSnapshotBucketConfigOptions,
+} from "./public/snapshot-bucket.js";
+import type {
   CreateVolumeOptions,
   DeleteVolumeOptions,
   ListVolumesOptions,
@@ -59,6 +64,7 @@ import type {
   VolumeResult,
   WaitUntilVolumeReadyOptions,
 } from "./public/volume.js";
+import { getRunnerRecord, listRunnerRecords } from "./runtime/discovery.js";
 import {
   createNetworkConfigRecord,
   deleteNetworkConfigRecord,
@@ -67,6 +73,10 @@ import {
   updateNetworkConfigRecord,
 } from "./runtime/network-config.js";
 import { SandboxList } from "./runtime/sandbox-list.js";
+import {
+  getSnapshotBucketConfigRecord,
+  setSnapshotBucketConfigRecord,
+} from "./runtime/snapshot-bucket.js";
 import { getSnapshotRecord, listSnapshotRecords } from "./runtime/snapshot-inspect.js";
 import {
   createVolumeRecord,
@@ -367,6 +377,18 @@ export class SandboxClient implements SandboxClientInterface {
     return listSnapshotRecords(this.transport, options);
   }
 
+  public async getSnapshotBucketConfig(
+    options: RequestOptions = {},
+  ): Promise<FileSystemSnapshotBucketConfig> {
+    return getSnapshotBucketConfigRecord(this.transport, options);
+  }
+
+  public async setSnapshotBucketConfig(
+    options: SetSnapshotBucketConfigOptions,
+  ): Promise<FileSystemSnapshotBucketConfig> {
+    return setSnapshotBucketConfigRecord(this.transport, options);
+  }
+
   public async createNetworkConfig(
     networkConfigId: string,
     options: CreateNetworkConfigOptions = {},
@@ -434,6 +456,14 @@ export class SandboxClient implements SandboxClientInterface {
     options: WaitUntilVolumeReadyOptions = {},
   ): Promise<VolumeResult> {
     return waitUntilVolumeReady(this.transport, volumeId, options);
+  }
+
+  public async listRunners(options: ListRunnersOptions = {}): Promise<readonly RunnerInfo[]> {
+    return listRunnerRecords(this.transport, options);
+  }
+
+  public async getRunner(runnerId: string, options: GetRunnerOptions): Promise<RunnerInfo> {
+    return getRunnerRecord(this.transport, runnerId, options);
   }
 
   public async withSandbox<TResult>(
