@@ -1015,6 +1015,18 @@ describe("node transport mappers", () => {
       expect(request.sandbox?.displayName).toBe("my-box");
       expect(toProtoCreateRequest({ command: ["python"] }).sandbox?.displayName).toBe("");
     });
+
+    it("sends headlessServices on the spec", () => {
+      const spec = (headlessServices?: boolean) =>
+        toProtoCreateRequest({
+          command: ["python"],
+          ...(headlessServices === undefined ? {} : { headlessServices }),
+        }).sandbox?.spec;
+
+      expect(spec(true)?.headlessServices).toBe(true);
+      expect(spec(false)?.headlessServices).toBe(false);
+      expect(spec()?.headlessServices).toBe(false);
+    });
   });
 
   describe("create from template requests", () => {
@@ -1037,6 +1049,15 @@ describe("node transport mappers", () => {
       expect(request.displayName).toBe("my-box");
       expect(request.overrides).toBeUndefined();
       expect(toProtoCreateFromTemplateRequest({ templateId }).displayName).toBe("");
+    });
+
+    it("sends headlessServices as a present override, including false", () => {
+      for (const headlessServices of [true, false]) {
+        const request = toProtoCreateFromTemplateRequest({ templateId, headlessServices });
+
+        expect(request.overrides?.headlessServices).toBe(headlessServices);
+        expect(overrideFieldNumbers(request)).toEqual([18]);
+      }
     });
 
     it("splits template command argv into proto command and args", () => {
@@ -1529,6 +1550,23 @@ describe("node transport mappers", () => {
       expect(toSdkGetSandboxResult(sandbox("my-box")).displayName).toBe("my-box");
       expect(toSdkSandboxInfo(sandbox("my-box")).displayName).toBe("my-box");
       expect(toSdkGetSandboxResult(sandbox(""))).not.toHaveProperty("displayName");
+    });
+
+    it("reads headlessServices back from the spec", () => {
+      const sandbox = (headlessServices: boolean): ReturnType<typeof ProtoSandbox.create> =>
+        ProtoSandbox.create({
+          sandboxId: "sandbox-123",
+          spec: { headlessServices },
+          status: { state: State.RUNNING },
+        });
+
+      expect(toSdkStartSandboxResult(sandbox(true)).headlessServices).toBe(true);
+      expect(toSdkGetSandboxResult(sandbox(true)).headlessServices).toBe(true);
+      expect(toSdkSandboxInfo(sandbox(true)).headlessServices).toBe(true);
+      expect(toSdkGetSandboxResult(sandbox(false)).headlessServices).toBe(false);
+      expect(
+        toSdkGetSandboxResult(ProtoSandbox.create({ sandboxId: "sandbox-123" })),
+      ).not.toHaveProperty("headlessServices");
     });
 
     it("maps create responses to SDK sandbox metadata", () => {

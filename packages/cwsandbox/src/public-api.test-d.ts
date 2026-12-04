@@ -1112,3 +1112,15 @@ test("display name types", async () => {
   expectTypeOf(client.fromId("my-box")).toEqualTypeOf<Promise<Sandbox>>();
   expectTypeOf<CWSandboxNameInUseError>().toExtend<CWSandboxTransportError>();
 });
+
+test("headless services types", async () => {
+  const sandbox = await client.create({ headlessServices: true });
+  expectTypeOf(sandbox.headlessServices).toEqualTypeOf<boolean | undefined>();
+  expectTypeOf<SandboxRunOptions["headlessServices"]>().toEqualTypeOf<boolean | undefined>();
+  expectTypeOf<SandboxRunFromTemplateOptions["headlessServices"]>().toEqualTypeOf<
+    boolean | undefined
+  >();
+  expectTypeOf<GetSandboxResult["headlessServices"]>().toEqualTypeOf<boolean | undefined>();
+  expectTypeOf<SandboxInfo["headlessServices"]>().toEqualTypeOf<boolean | undefined>();
+  expectTypeOf<SandboxRunFromFileOptions>().not.toHaveProperty("headlessServices");
+});
