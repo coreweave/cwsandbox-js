@@ -4,7 +4,8 @@
     "dist/**",
     "node_modules/**",
     "packages/*/dist/**",
-    "packages/cwsandbox/src/transports/node-grpc/generated/**"
+    "packages/cwsandbox/src/transports/node-grpc/generated/**",
+    "packages/*/CHANGELOG.md"
   ],
   "printWidth": 100,
   "semi": true,
