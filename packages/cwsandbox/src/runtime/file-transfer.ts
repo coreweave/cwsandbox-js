@@ -245,11 +245,33 @@ function validatedChunkSource(source: FileChunkSource): FileChunkSource {
   }
 
   if (isAsyncIterable(source)) {
-    return (async function* (): AsyncGenerator<Uint8Array> {
-      for await (const chunk of source) {
-        yield requireUint8ArrayChunk(chunk);
-      }
-    })();
+    // Not an async generator: a generator queues `return()` behind a pending
+    // `next()`, and the write path calls `return()` on a source that has
+    // stopped yielding, so it is forwarded to the caller's iterator directly.
+    return {
+      [Symbol.asyncIterator]: (): AsyncIterator<Uint8Array> => {
+        const iterator = source[Symbol.asyncIterator]();
+        return {
+          next: async () => {
+            const result = await iterator.next();
+            if (result.done === true) {
+              return result;
+            }
+            try {
+              return { done: false, value: requireUint8ArrayChunk(result.value) };
+            } catch (error) {
+              try {
+                await iterator.return?.();
+              } catch {
+                // Keep the validation error.
+              }
+              throw error;
+            }
+          },
+          return: async () => (await iterator.return?.()) ?? { done: true, value: undefined },
+        };
+      },
+    };
   }
 
   return (function* (): Generator<Uint8Array> {

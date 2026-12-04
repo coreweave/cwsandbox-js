@@ -291,15 +291,15 @@ describe("createGrpcFileAdapter StreamExec paths", () => {
 
     harness.onCall(0, (duplex) => {
       duplex.push(readyFrame("write-direct"));
-      duplex.push(exitFrame(0));
-      duplex.end();
     });
-    await adapter.writeStream({
+    const direct = adapter.writeStream({
       mode: "direct",
       path: "/tmp/direct.bin",
       sandboxId: "sbx",
       source: [new Uint8Array([1])],
     });
+    await exitAfterClose(harness, 0);
+    await direct;
     expect(initCommand(harness.calls[0]?.sent ?? [])).toEqual(
       expect.arrayContaining(["cwsandbox-write-file-streaming", "/tmp/direct.bin"]),
     );
@@ -348,20 +348,20 @@ describe("createGrpcFileAdapter StreamExec paths", () => {
 
     harness.onCall(0, (duplex) => {
       duplex.push(readyFrame("write-1"));
-      duplex.push(exitFrame(0));
-      duplex.end();
     });
 
     async function* source(): AsyncGenerator<Uint8Array> {
       yield payload;
     }
 
-    await adapter.writeStream({
+    const write = adapter.writeStream({
       mode: "direct",
       path: "/tmp/chunked.bin",
       sandboxId: "sbx",
       source: source(),
     });
+    await exitAfterClose(harness, 0);
+    await write;
 
     const chunks = (harness.calls[0]?.sent ?? []).flatMap((message) =>
       message.message.oneofKind === "stdin" ? [message.message.stdin] : [],
@@ -393,6 +393,200 @@ describe("createGrpcFileAdapter StreamExec paths", () => {
       reason: CWSANDBOX_FILE_IS_DIRECTORY,
     });
     expect(initCommand(harness.calls[0]?.sent ?? [])[2]).toContain('if [ -d "$path" ]');
+  });
+
+  it.each(["direct", "atomic"] as const)(
+    "%s writeStream fails at its deadline while a stdin write is stuck",
+    async (mode) => {
+      const harness = createStreamingHarness();
+      const adapter = createGrpcFileAdapter(harness.clients);
+      harness.onCall(0, (duplex) => {
+        duplex.push(readyFrame("write-deadline"));
+        duplex.stallStdin();
+      });
+
+      await expect(
+        settledWithin(
+          adapter.writeStream({
+            expectedBytes: 1,
+            mode,
+            path: "/tmp/stuck.bin",
+            sandboxId: "sbx",
+            source: new Uint8Array([1]),
+            timeoutMs: 20,
+          }),
+          2_000,
+        ),
+      ).rejects.toMatchObject({
+        cause: { name: "CWSandboxTimeoutError" },
+        name: "CWSandboxFileError",
+      });
+    },
+  );
+
+  it("writeStream rejects with the abort reason when aborted while a stdin write is stuck", async () => {
+    const harness = createStreamingHarness();
+    const adapter = createGrpcFileAdapter(harness.clients);
+    harness.onCall(0, (duplex) => {
+      duplex.push(readyFrame("write-abort"));
+      duplex.stallStdin();
+    });
+    const controller = new AbortController();
+
+    const write = settledWithin(
+      adapter.writeStream({
+        mode: "direct",
+        path: "/tmp/stuck.bin",
+        sandboxId: "sbx",
+        signal: controller.signal,
+        source: [new Uint8Array([1]), new Uint8Array([2])],
+      }),
+      2_000,
+    );
+    await vi.waitFor(() => {
+      expect(harness.calls[0]?.sent.some((m) => m.message.oneofKind === "stdin")).toBe(true);
+    });
+    controller.abort();
+
+    await expect(write).rejects.toBe(controller.signal.reason);
+  });
+
+  it("writeStream reports the exit status when the command exits while a stdin write is stuck", async () => {
+    const harness = createStreamingHarness();
+    const adapter = createGrpcFileAdapter(harness.clients);
+    harness.onCall(0, (duplex) => {
+      duplex.push(readyFrame("write-exit"));
+      duplex.stallStdin();
+      duplex.push(stderrFrame("Path is a directory: /tmp/dir"));
+      duplex.push(exitFrame(3));
+      duplex.end();
+    });
+
+    await expect(
+      settledWithin(
+        adapter.writeStream({
+          mode: "direct",
+          path: "/tmp/dir",
+          sandboxId: "sbx",
+          source: new Uint8Array([1]),
+        }),
+        2_000,
+      ),
+    ).rejects.toMatchObject({
+      name: "CWSandboxFileError",
+      reason: CWSANDBOX_FILE_IS_DIRECTORY,
+    });
+  });
+
+  it("direct writeStream fails when the command exits 0 while a stdin write is stuck", async () => {
+    const harness = createStreamingHarness();
+    const adapter = createGrpcFileAdapter(harness.clients);
+    harness.onCall(0, (duplex) => {
+      duplex.push(readyFrame("write-early-exit"));
+      duplex.stallStdin();
+      duplex.push(exitFrame(0));
+      duplex.end();
+    });
+
+    await expect(
+      settledWithin(
+        adapter.writeStream({
+          mode: "direct",
+          path: "/tmp/early.bin",
+          sandboxId: "sbx",
+          source: [new Uint8Array([1]), new Uint8Array([2])],
+        }),
+        2_000,
+      ),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining("exited before all data was sent"),
+      name: "CWSandboxFileError",
+      reason: CWSANDBOX_FILE_IO_FAILED,
+    });
+    expect(harness.calls[0]?.sent.some((m) => m.message.oneofKind === "close")).toBe(false);
+  });
+
+  it("atomic writeStream trusts exit 0, which its script gives only after a byte-count match", async () => {
+    const harness = createStreamingHarness();
+    const adapter = createGrpcFileAdapter(harness.clients);
+    harness.onCall(0, (duplex) => {
+      duplex.push(readyFrame("write-atomic-exit"));
+      duplex.stallStdin();
+      duplex.push(exitFrame(0));
+      duplex.end();
+    });
+
+    await expect(
+      settledWithin(
+        adapter.writeStream({
+          expectedBytes: 1,
+          mode: "atomic",
+          path: "/tmp/atomic.bin",
+          sandboxId: "sbx",
+          source: new Uint8Array([1]),
+        }),
+        2_000,
+      ),
+    ).resolves.toBeUndefined();
+  });
+
+  it("writeStream fails at its deadline while the source never yields", async () => {
+    const harness = createStreamingHarness();
+    const adapter = createGrpcFileAdapter(harness.clients);
+    harness.onCall(0, (duplex) => {
+      duplex.push(readyFrame("write-stalled-source"));
+    });
+    const source = neverYieldingSource();
+
+    await expect(
+      settledWithin(
+        adapter.writeStream({
+          mode: "direct",
+          path: "/tmp/stalled.bin",
+          sandboxId: "sbx",
+          source,
+          timeoutMs: 20,
+        }),
+        2_000,
+      ),
+    ).rejects.toMatchObject({
+      cause: { name: "CWSandboxTimeoutError" },
+      name: "CWSandboxFileError",
+    });
+    await vi.waitFor(() => {
+      expect(source.returned()).toBe(true);
+    });
+    expect(harness.calls[0]?.sent.some((m) => m.message.oneofKind === "close")).toBe(false);
+  });
+
+  it("writeStream rejects with the abort reason while the source never yields", async () => {
+    const harness = createStreamingHarness();
+    const adapter = createGrpcFileAdapter(harness.clients);
+    harness.onCall(0, (duplex) => {
+      duplex.push(readyFrame("write-stalled-source-abort"));
+    });
+    const source = neverYieldingSource();
+    const controller = new AbortController();
+
+    const write = settledWithin(
+      adapter.writeStream({
+        mode: "direct",
+        path: "/tmp/stalled.bin",
+        sandboxId: "sbx",
+        signal: controller.signal,
+        source,
+      }),
+      2_000,
+    );
+    await vi.waitFor(() => {
+      expect(source.started()).toBe(true);
+    });
+    controller.abort();
+
+    await expect(write).rejects.toBe(controller.signal.reason);
+    await vi.waitFor(() => {
+      expect(source.returned()).toBe(true);
+    });
   });
 });
 
@@ -873,6 +1067,41 @@ async function waitForCall(harness: { calls: MockDuplex[] }, index: number): Pro
     await Promise.resolve();
   }
   throw new Error(`StreamExec call ${index} did not start.`);
+}
+
+/** An async source whose `next()` never settles; records whether `return()` was called. */
+function neverYieldingSource(): AsyncIterable<Uint8Array> & {
+  readonly returned: () => boolean;
+  readonly started: () => boolean;
+} {
+  let started = false;
+  let returned = false;
+  return {
+    returned: () => returned,
+    started: () => started,
+    [Symbol.asyncIterator]() {
+      return {
+        next: () => {
+          started = true;
+          return new Promise<IteratorResult<Uint8Array>>(() => {});
+        },
+        return: () => {
+          returned = true;
+          return Promise.resolve({ done: true as const, value: undefined });
+        },
+      };
+    },
+  };
+}
+
+/** Ends call `index` with exit 0 once stdin is closed, as `cat` does. */
+async function exitAfterClose(harness: { calls: MockDuplex[] }, index: number): Promise<void> {
+  const duplex = await waitForCall(harness, index);
+  await vi.waitFor(() => {
+    expect(duplex.sent.some((m) => m.message.oneofKind === "close")).toBe(true);
+  });
+  duplex.push(exitFrame(0));
+  duplex.end();
 }
 
 async function settledWithin(promise: Promise<unknown>, timeoutMs: number): Promise<void> {

@@ -109,6 +109,57 @@ describe("FileTransfer", () => {
     expect(seen).toEqual([]);
   });
 
+  it("forwards return() to the caller's async source while its next() is pending", async () => {
+    let returned = false;
+    const source: AsyncIterable<Uint8Array> = {
+      [Symbol.asyncIterator]: () => ({
+        next: () => new Promise<IteratorResult<Uint8Array>>(() => {}),
+        return: () => {
+          returned = true;
+          return Promise.resolve({ done: true as const, value: undefined });
+        },
+      }),
+    };
+    const adapter = createFakeAdapter({
+      writeStream: async (request) => {
+        const iterator = (request.source as AsyncIterable<Uint8Array>)[Symbol.asyncIterator]();
+        void iterator.next();
+        await iterator.return?.();
+      },
+    });
+    const transfer = new FileTransfer("sbx", adapter);
+
+    await transfer.writeStream("/tmp/stalled.bin", source, {});
+
+    expect(returned).toBe(true);
+  });
+
+  it("closes the caller's async source when a chunk is not a Uint8Array", async () => {
+    let returned = false;
+    const source: AsyncIterable<Uint8Array> = {
+      [Symbol.asyncIterator]: () => ({
+        next: () => Promise.resolve({ done: false, value: 123 as unknown as Uint8Array }),
+        return: () => {
+          returned = true;
+          return Promise.resolve({ done: true as const, value: undefined });
+        },
+      }),
+    };
+    const adapter = createFakeAdapter({
+      writeStream: async (request) => {
+        for await (const _chunk of request.source as AsyncIterable<Uint8Array>) {
+          // Consume.
+        }
+      },
+    });
+    const transfer = new FileTransfer("sbx", adapter);
+
+    await expect(transfer.writeStream("/tmp/bad.bin", source, {})).rejects.toBeInstanceOf(
+      CWSandboxValidationError,
+    );
+    expect(returned).toBe(true);
+  });
+
   it("passes expectedSize into readStream on FILE_TOO_LARGE fallback", async () => {
     let captured: Parameters<FileAdapter["readStream"]>[0] | undefined;
     const adapter = createFakeAdapter({

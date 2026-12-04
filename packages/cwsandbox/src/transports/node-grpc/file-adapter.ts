@@ -704,14 +704,83 @@ async function grpcWriteStream(
     }
   })();
 
+  // Observed by `await collect` below; this handler also keeps an early stream
+  // failure from being reported as unhandled while stdin is still being written.
+  let streamSettled = false;
+  const settled = collect.then(
+    () => {
+      streamSettled = true;
+      return undefined;
+    },
+    () => {
+      streamSettled = true;
+      return undefined;
+    },
+  );
+  // A stdin write, or the caller's source, can stay pending forever once the
+  // stream has ended (for example at its deadline or on abort), so stop
+  // waiting when the stream settles. Resolves to `undefined` in that case.
+  const untilSettled = <T>(pending: Promise<T>): Promise<Awaited<T> | undefined> =>
+    Promise.race([pending, settled]);
+
+  // Driven by hand, not with `for await`, so a source that never yields
+  // cannot outlive the stream either.
+  const source = request.source;
+  const sourceIterator = isAsyncIterable(source) ? source[Symbol.asyncIterator]() : undefined;
+  const chunks = iterateFileChunks(
+    sourceIterator === undefined ? source : { [Symbol.asyncIterator]: () => sourceIterator },
+  );
+  let sourceStalled = false;
+  let closing = false;
   try {
-    for await (const chunk of iterateFileChunks(request.source)) {
-      request.signal?.throwIfAborted();
-      await input.write(chunk.slice());
+    try {
+      for (;;) {
+        request.signal?.throwIfAborted();
+        const next = await untilSettled(chunks.next());
+        if (next === undefined) {
+          sourceStalled = true;
+          break;
+        }
+        if (next.done === true || streamSettled) {
+          break;
+        }
+        await untilSettled(input.write(next.value.slice()));
+        if (streamSettled) {
+          break;
+        }
+      }
+      if (!streamSettled) {
+        closing = true;
+        await untilSettled(input.close());
+      }
+    } finally {
+      // Not awaited: a source stuck in `next()` would never finish `return()`.
+      void chunks.return(undefined).catch(() => undefined);
+      if (sourceStalled) {
+        // `chunks.return()` waits behind the pending `next()`, so ask the
+        // caller's source to stop directly.
+        void Promise.resolve()
+          .then(() => sourceIterator?.return?.())
+          .catch(() => undefined);
+      }
     }
-    await input.close();
 
     await collect;
+
+    // `cat` exits only at end of input, so exit 0 before stdin was closed
+    // means the stream ended early. The atomic script checks the byte count
+    // itself.
+    if (exitCode === 0 && !closing && request.mode === "direct") {
+      throw new CWSandboxFileError(
+        `Failed to stream-write file '${request.path}': the write command exited before all data was sent. The target may be partial or truncated.`,
+        {
+          filepath: request.path,
+          operation: "Write file",
+          reason: CWSANDBOX_FILE_IO_FAILED,
+          sandboxId: request.sandboxId,
+        },
+      );
+    }
 
     if (exitCode !== 0) {
       const detail = stderr.trim() || `write command exited with status ${exitCode ?? -1}`;
@@ -727,7 +796,10 @@ async function grpcWriteStream(
         sandboxId: request.sandboxId,
       });
     }
-  } catch (error) {
+  } catch (caught) {
+    // An abort ends the stream first, so report the caller's reason rather
+    // than the stream error it caused.
+    const error: unknown = request.signal?.aborted === true ? request.signal.reason : caught;
     session.cancel(error);
     try {
       await collect;
