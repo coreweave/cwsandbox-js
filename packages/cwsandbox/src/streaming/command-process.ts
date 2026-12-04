@@ -126,6 +126,10 @@ class StreamingCommandProcess implements CommandProcess {
 
   private readonly stderrQueue = new AsyncQueue<string>();
   private readonly stdoutQueue = new AsyncQueue<string>();
+  // A frame can end inside a multi-byte character, so each stream keeps its
+  // own decoder, which holds those bytes until the next frame.
+  private readonly stderrDecoder = new TextDecoder();
+  private readonly stdoutDecoder = new TextDecoder();
   private readonly stderrAccumulator: OutputAccumulator;
   private readonly stdoutAccumulator: OutputAccumulator;
   private readonly check: boolean;
@@ -171,11 +175,11 @@ class StreamingCommandProcess implements CommandProcess {
         return;
       case "stdout":
         this.stdoutAccumulator.append(event.data);
-        this.stdoutQueue.tryPush(textDecoder.decode(event.data));
+        pushText(this.stdoutQueue, this.stdoutDecoder.decode(event.data, { stream: true }));
         return;
       case "stderr":
         this.stderrAccumulator.append(event.data);
-        this.stderrQueue.tryPush(textDecoder.decode(event.data));
+        pushText(this.stderrQueue, this.stderrDecoder.decode(event.data, { stream: true }));
         return;
       case "exit":
         if (this.settled) {
@@ -198,6 +202,7 @@ class StreamingCommandProcess implements CommandProcess {
           stdoutBytesProduced: this.stdoutAccumulator.produced(),
           stdoutTruncated: this.stdoutAccumulator.isTruncated(),
         };
+        this.flushText();
         this.stdoutQueue.close();
         this.stderrQueue.close();
         if (this.check && this.result.exitCode !== 0) {
@@ -213,6 +218,7 @@ class StreamingCommandProcess implements CommandProcess {
         }
 
         this.currentStatus = "failed";
+        this.flushText();
         this.stdoutQueue.fail(event.error);
         this.stderrQueue.fail(event.error);
         this.reject(event.error);
@@ -236,6 +242,7 @@ class StreamingCommandProcess implements CommandProcess {
       operation: "Cancel streaming command",
     });
     this.currentStatus = "cancelled";
+    this.flushText();
     this.stdoutQueue.fail(error);
     this.stderrQueue.fail(error);
     this.reject(error);
@@ -274,6 +281,13 @@ class StreamingCommandProcess implements CommandProcess {
     await this.input?.cancel(reason);
   }
 
+  // A character still incomplete when the output ends becomes U+FFFD, as in
+  // the result text.
+  private flushText(): void {
+    pushText(this.stdoutQueue, this.stdoutDecoder.decode());
+    pushText(this.stderrQueue, this.stderrDecoder.decode());
+  }
+
   private reject(error: unknown): void {
     this.settled = true;
     this.rejectWait(error);
@@ -282,6 +296,12 @@ class StreamingCommandProcess implements CommandProcess {
   private resolve(result: ProcessResult): void {
     this.settled = true;
     this.resolveWait(result);
+  }
+}
+
+function pushText(queue: AsyncQueue<string>, text: string): void {
+  if (text !== "") {
+    queue.tryPush(text);
   }
 }
 

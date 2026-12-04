@@ -59,6 +59,10 @@ export interface LogRawChunk {
   readonly data: Uint8Array;
   readonly offset?: string;
   readonly sessionId?: string;
+  /**
+   * `data` decoded as UTF-8 on its own. A character split across chunks shows
+   * as U+FFFD here; decode `data` with one streaming `TextDecoder` to keep it.
+   */
   readonly text: string;
   readonly timestamp?: Date;
 }
