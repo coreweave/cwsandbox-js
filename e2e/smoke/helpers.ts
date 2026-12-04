@@ -259,6 +259,32 @@ export function startOptionsForNoInternetNetwork(): SandboxRunOptions {
   };
 }
 
+export function startOptionsForLockedNetwork(): SandboxRunOptions {
+  return {
+    network: {
+      denyEgress: true,
+      denyIngress: true,
+      dnsEgress: "deny",
+    },
+  };
+}
+
+/** Exit code of a name lookup inside the sandbox; 0 means it resolved. */
+export async function resolveExitCode(sandbox: Sandbox, host: string): Promise<number> {
+  const result = await sandbox.commands.run(
+    [
+      "python",
+      "-c",
+      // RES_OPTIONS bounds glibc's retries so a dropped query fails in seconds.
+      "import os, socket, sys; os.environ['RES_OPTIONS'] = 'timeout:2 attempts:1'; socket.getaddrinfo(sys.argv[1], 443)",
+      host,
+    ],
+    { timeoutMs: 60_000 },
+  );
+  logProcessResult(`resolve ${host}`, result);
+  return result.exitCode ?? -1;
+}
+
 export async function httpsGetExitCode(
   sandbox: Sandbox,
   url: string,
