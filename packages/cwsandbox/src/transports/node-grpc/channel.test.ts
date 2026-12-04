@@ -77,6 +77,76 @@ describe("createGrpcClients auth strategy", () => {
     };
   }
 
+  /** A strategy whose `headers()` stays pending until `release()` is called. */
+  function heldStrategy(): SandboxAuthStrategy & {
+    readonly calls: () => number;
+    readonly release: () => void;
+  } {
+    let calls = 0;
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return {
+      calls: () => calls,
+      release: () => {
+        release();
+      },
+      async headers() {
+        calls += 1;
+        await released;
+        return { authorization: "Bearer late" };
+      },
+    };
+  }
+
+  /** Gives a late `headers()` result time to reach the server if it were going to. */
+  async function afterLateRelease(auth: { readonly release: () => void }): Promise<void> {
+    auth.release();
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 200);
+    });
+  }
+
+  it("ends the call at its deadline while headers() is pending, and never sends it", async () => {
+    server = await startHeaderCaptureServer();
+    const auth = heldStrategy();
+    const { client } = createGrpcClients({ auth, baseUrl: server.baseUrl });
+
+    const started = Date.now();
+    await expect(
+      client.getSandbox({ sandboxId: "sandbox-1" }, { timeout: 200 }).response,
+    ).rejects.toMatchObject({ code: "DEADLINE_EXCEEDED" });
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(auth.calls()).toBe(1);
+
+    await afterLateRelease(auth);
+    expect(server.requests).toEqual([]);
+  });
+
+  it("ends the call on abort while headers() is pending, and never sends it", async () => {
+    server = await startHeaderCaptureServer();
+    const auth = heldStrategy();
+    const { client } = createGrpcClients({ auth, baseUrl: server.baseUrl });
+    const controller = new AbortController();
+
+    const response = client.getSandbox(
+      { sandboxId: "sandbox-1" },
+      { abort: controller.signal },
+    ).response;
+    setTimeout(() => {
+      controller.abort();
+    }, 50);
+
+    const started = Date.now();
+    await expect(response).rejects.toMatchObject({ code: "CANCELLED" });
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(auth.calls()).toBe(1);
+
+    await afterLateRelease(auth);
+    expect(server.requests).toEqual([]);
+  });
+
   it("sends strategy headers on unary and streaming gateway calls", async () => {
     server = await startHeaderCaptureServer();
     const auth = countingStrategy();
