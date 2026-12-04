@@ -6,6 +6,23 @@ SPDX-PackageName: cwsandbox
 
 # Changelog
 
+## [1.2.0](https://github.com/coreweave/cwsandbox-js/compare/v1.1.0...v1.2.0) (2026-12-04)
+
+
+### Features
+
+* **cwsandbox:** add client.purge for bulk stop by tags ([#116](https://github.com/coreweave/cwsandbox-js/issues/116)) ([e343834](https://github.com/coreweave/cwsandbox-js/commit/e343834d74c241fed4f565a6722393ed8316bf42))
+* **cwsandbox:** add getBuildLogs for failed Compose builds ([#121](https://github.com/coreweave/cwsandbox-js/issues/121)) ([850b524](https://github.com/coreweave/cwsandbox-js/commit/850b524e007cfc38aff5ee28221643f2db5a5a55))
+* **cwsandbox:** add Volume API with platform-managed storage ([#114](https://github.com/coreweave/cwsandbox-js/issues/114)) ([0976b59](https://github.com/coreweave/cwsandbox-js/commit/0976b590a9647c659ff7ef96ee8447c8373120a7))
+* **cwsandbox:** filter listSnapshots by source sandbox on the server ([#109](https://github.com/coreweave/cwsandbox-js/issues/109)) ([437cddd](https://github.com/coreweave/cwsandbox-js/commit/437cdddaef16327c5be0d90cf246e2cbb0df04fd))
+* **cwsandbox:** support sandbox display names ([#107](https://github.com/coreweave/cwsandbox-js/issues/107)) ([a884204](https://github.com/coreweave/cwsandbox-js/commit/a8842041df9851a36be8c9c9542435e9af2f3687))
+
+
+### Bug Fixes
+
+* **cwsandbox:** ask the server for no exec stdin unless stdin is requested ([#113](https://github.com/coreweave/cwsandbox-js/issues/113)) ([8f6b042](https://github.com/coreweave/cwsandbox-js/commit/8f6b04249e2a934e3b261dcfed4228b5de07639d))
+* **cwsandbox:** back off direct connection retries after UNIMPLEMENTED ([#117](https://github.com/coreweave/cwsandbox-js/issues/117)) ([d96bb8c](https://github.com/coreweave/cwsandbox-js/commit/d96bb8cb26fd96e717be981427a5206da9b1526d))
+
 ## 1.1.0
 
 - Add GPU resources on create and on template container overrides:
