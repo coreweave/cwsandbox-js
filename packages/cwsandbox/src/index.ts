@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-PackageName: cwsandbox
 
+export type { SandboxAuth, SandboxAuthHeaders, SandboxAuthStrategy } from "./public/auth.js";
 export type { SandboxClient, WithSandboxCallback } from "./public/client.js";
 export {
   DEFAULT_GRACEFUL_SHUTDOWN_SECONDS,

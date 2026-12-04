@@ -3,6 +3,7 @@
 // SPDX-PackageName: cwsandbox
 
 import { CWSandboxTimeoutError } from "../../errors.js";
+import type { SandboxAuth } from "../../public/auth.js";
 import type {
   CommandProcess,
   CommandProcessWithStdin,
@@ -63,7 +64,7 @@ import type {
   UpdateVolumeRequest,
   ValidateVolumeRequest,
 } from "../../transport/types.js";
-import { createGrpcClients, type GrpcClients, type GrpcMetadata } from "./channel.js";
+import { createGrpcClients, type GrpcClients } from "./channel.js";
 import { startGrpcCommand } from "./command-stream.js";
 import { DirectDataPlane, type DirectDataPlaneLease } from "./direct-data-plane.js";
 import { isGrpcUnavailable, isRunnerShardRetiringError } from "./errors.js";
@@ -128,8 +129,8 @@ import { startGrpcShell } from "./terminal-stream.js";
 
 export interface GrpcSandboxTransportOptions {
   readonly apiKey?: string;
+  readonly auth?: SandboxAuth;
   readonly baseUrl: string;
-  readonly metadata?: GrpcMetadata;
 }
 
 export class GrpcSandboxTransport implements SandboxTransport {

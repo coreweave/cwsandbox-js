@@ -32,7 +32,7 @@ export function createSandboxClient(options: WandbSandboxClientOptions = {}): Sa
   const baseUrl = normalizeBaseUrl(options.baseUrl ?? env["WANDB_SANDBOX_BASE_URL"]);
   const transport = new GrpcSandboxTransport({
     baseUrl,
-    metadata: toWandbMetadata({
+    auth: toWandbMetadata({
       env,
       ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
       ...(options.entity === undefined ? {} : { entity: options.entity }),

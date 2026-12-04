@@ -2,11 +2,21 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-PackageName: cwsandbox
 
-import { ChannelCredentials, type ClientOptions } from "@grpc/grpc-js";
+import {
+  CallCredentials,
+  ChannelCredentials,
+  type ClientOptions,
+  InterceptingCall,
+  type Interceptor,
+  Metadata,
+  status,
+} from "@grpc/grpc-js";
 import { GrpcTransport } from "@protobuf-ts/grpc-transport";
 
 import { CWSandboxConfigurationError } from "../../errors.js";
+import { apiKeyAuth, isAuthStrategy, resolveAuthStrategyHeaders } from "../../internal/auth.js";
 import { DEFAULT_GRPC_MAX_MESSAGE_LENGTH_BYTES } from "../../internal/file-limits.js";
+import type { SandboxAuth, SandboxAuthStrategy } from "../../public/auth.js";
 import { DiscoveryServiceClient } from "./generated/coreweave/sandbox/v1/discovery.client.js";
 import { NetworkConfigServiceClient } from "./generated/coreweave/sandbox/v1/network_config.client.js";
 import { SandboxServiceClient } from "./generated/coreweave/sandbox/v1/sandbox.client.js";
@@ -30,12 +40,11 @@ export const GRPC_CLIENT_OPTIONS: ClientOptions = {
   "grpc-node.flow_control_window": HTTP2_FLOW_CONTROL_WINDOW_BYTES,
 };
 
-export type GrpcMetadata = Readonly<Record<string, string>>;
-
 export interface GrpcClientOptions {
   readonly apiKey?: string;
+  /** Takes precedence over `apiKey`. */
+  readonly auth?: SandboxAuth;
   readonly baseUrl: string;
-  readonly metadata?: GrpcMetadata;
 }
 
 export interface GrpcClients {
@@ -48,13 +57,17 @@ export interface GrpcClients {
 
 export function createGrpcClients(options: GrpcClientOptions): GrpcClients {
   const target = parseGrpcTarget(options.baseUrl);
+  const auth = toSandboxAuth(options);
   const transport = new GrpcTransport({
     channelCredentials: target.secure
       ? ChannelCredentials.createSsl()
       : ChannelCredentials.createInsecure(),
-    clientOptions: GRPC_CLIENT_OPTIONS,
     host: target.host,
-    meta: toGrpcMetadata(options),
+    ...(isAuthStrategy(auth)
+      ? {
+          clientOptions: { ...GRPC_CLIENT_OPTIONS, interceptors: [authStrategyInterceptor(auth)] },
+        }
+      : { clientOptions: GRPC_CLIENT_OPTIONS, meta: { ...auth } }),
   });
 
   return {
@@ -66,18 +79,50 @@ export function createGrpcClients(options: GrpcClientOptions): GrpcClients {
   };
 }
 
-function toGrpcMetadata(options: GrpcClientOptions): GrpcMetadata {
-  if (options.metadata !== undefined) {
-    return { ...options.metadata };
+function toSandboxAuth(options: GrpcClientOptions): SandboxAuth {
+  if (options.auth !== undefined) {
+    return options.auth;
   }
 
   if (options.apiKey !== undefined) {
-    return {
-      authorization: `Bearer ${options.apiKey}`,
-    };
+    return apiKeyAuth(options.apiKey);
   }
 
-  throw new CWSandboxConfigurationError("CWSandbox gRPC metadata or API key is required.");
+  throw new CWSandboxConfigurationError("CWSandbox auth or API key is required.");
+}
+
+/**
+ * Asks the strategy for headers on every gateway call, unary or streaming.
+ * grpc-js runs per-call credentials before the call starts and honors the
+ * call's deadline and cancellation meanwhile. A failure ends the call with
+ * UNAUTHENTICATED, which maps to `CWSandboxAuthenticationError`.
+ */
+function authStrategyInterceptor(strategy: SandboxAuthStrategy): Interceptor {
+  const credentials = CallCredentials.createFromMetadataGenerator((_options, callback) => {
+    void resolveAuthStrategyHeaders(strategy)
+      .then((headers) => {
+        const metadata = new Metadata();
+        for (const [name, value] of Object.entries(headers)) {
+          metadata.set(name, value);
+        }
+        return metadata;
+      })
+      .then(
+        (metadata) => {
+          callback(null, metadata);
+        },
+        (error: unknown) => {
+          const reason = error instanceof Error ? error.message : String(error);
+          callback(
+            Object.assign(new Error(`Auth strategy failed: ${reason}`), {
+              code: status.UNAUTHENTICATED,
+            }),
+          );
+        },
+      );
+  });
+
+  return (options, nextCall) => new InterceptingCall(nextCall({ ...options, credentials }));
 }
 
 interface GrpcTarget {
