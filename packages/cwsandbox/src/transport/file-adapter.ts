@@ -62,7 +62,10 @@ export interface RunScriptRequest extends RequestOptions {
   readonly container?: string;
   readonly dataPlaneMode?: DataPlaneMode;
   readonly sandboxId: SandboxId;
-  /** Sent in full, then stdin is closed. Omit to request no stdin. */
+  /**
+   * Sent in full, then stdin is closed. Without it, stdin stays open, so the
+   * script must not read stdin.
+   */
   readonly stdin?: Uint8Array;
 }
 

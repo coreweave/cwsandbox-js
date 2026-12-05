@@ -40,7 +40,8 @@ describe("startExecSession", () => {
       { exitCode: 0, type: "exit" },
     ]);
     expect(requestKinds(duplex.sent)).toEqual(["init"]);
-    expect(duplex.sent[0]?.message).toMatchObject({ init: { stdin: false }, oneofKind: "init" });
+    expect(duplex.sent[0]?.message).toMatchObject({ oneofKind: "init" });
+    expect(duplex.sent[0]?.message).not.toHaveProperty("init.stdin");
   });
 
   it("maps an error frame and ends the session", async () => {
