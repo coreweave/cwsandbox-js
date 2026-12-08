@@ -6,6 +6,17 @@ SPDX-PackageName: cwsandbox
 
 # Changelog
 
+## Unreleased
+
+### Bug Fixes
+
+- Stop sending `stdin: false` for `commands.start()` without `stdin` to avoid
+  a server bug that loses later output and can stall large file reads. This
+  changes the behavior shipped in 1.2.0: stdin currently stays open instead
+  of starting at EOF, so commands that read stdin can wait until their timeout.
+  To give a command EOF, run it through a shell and append `</dev/null`, for
+  example `["/bin/sh", "-c", "my-tool </dev/null"]`.
+
 ## [1.2.0](https://github.com/coreweave/cwsandbox-js/compare/v1.1.0...v1.2.0) (2026-12-04)
 
 
