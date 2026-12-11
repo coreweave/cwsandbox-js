@@ -132,6 +132,63 @@ describe("CommandProcess", () => {
     await expect(controller.process.wait()).rejects.toBe(error);
   });
 
+  it("streams characters split across frames whole, per stream", async () => {
+    const controller = createCommandProcess(["python"]);
+    const stdout = collect(controller.process.stdout);
+    const stderr = collect(controller.process.stderr);
+
+    await controller.dispatch({ data: Uint8Array.of(0x63, 0x61, 0x66, 0xc3), type: "stdout" });
+    await controller.dispatch({ data: Uint8Array.of(0xe2, 0x82), type: "stderr" });
+    await controller.dispatch({ data: Uint8Array.of(0xa9, 0x0a), type: "stdout" });
+    await controller.dispatch({ data: Uint8Array.of(0xac, 0x0a), type: "stderr" });
+    await controller.dispatch({ exitCode: 0, type: "exit" });
+
+    await expect(stdout).resolves.toEqual(["caf", "é\n"]);
+    await expect(stderr).resolves.toEqual(["€\n"]);
+    const result = await controller.process.wait();
+    expect(result.stdout).toBe("café\n");
+    expect(result.stderr).toBe("€\n");
+  });
+
+  it("replaces malformed bytes in streamed output", async () => {
+    const controller = createCommandProcess(["python"]);
+    const stdout = collect(controller.process.stdout);
+
+    await controller.dispatch({ data: Uint8Array.of(0x61, 0xff), type: "stdout" });
+    await controller.dispatch({ data: Uint8Array.of(0xfe, 0x62, 0x0a), type: "stdout" });
+    await controller.dispatch({ exitCode: 0, type: "exit" });
+
+    expect((await stdout).join("")).toBe("a\ufffd\ufffdb\n");
+    await expect(controller.process.wait()).resolves.toMatchObject({ stdout: "a\ufffd\ufffdb\n" });
+  });
+
+  it("streams a character cut off by the end of output as U+FFFD", async () => {
+    const exited = createCommandProcess(["python"]);
+    const stdout = collect(exited.process.stdout);
+    const stderr = collect(exited.process.stderr);
+
+    await exited.dispatch({ data: Uint8Array.of(0x6f, 0x6b, 0xe2, 0x82), type: "stdout" });
+    await exited.dispatch({ data: Uint8Array.of(0xc3), type: "stderr" });
+    await exited.dispatch({ exitCode: 0, type: "exit" });
+
+    await expect(stdout).resolves.toEqual(["ok", "\ufffd"]);
+    await expect(stderr).resolves.toEqual(["\ufffd"]);
+    await expect(exited.process.wait()).resolves.toMatchObject({
+      stderr: "\ufffd",
+      stdout: "ok\ufffd",
+    });
+
+    const failed = createCommandProcess(["python"]);
+    const error = new Error("stream failed");
+    const failedStdout = collectUntilError(failed.process.stdout);
+    void failed.process.wait().catch(() => undefined);
+
+    await failed.dispatch({ data: Uint8Array.of(0x6f, 0x6b, 0xe2, 0x82), type: "stdout" });
+    await failed.dispatch({ error, type: "error" });
+
+    await expect(failedStdout).resolves.toEqual({ error, items: ["ok", "\ufffd"] });
+  });
+
   it("wait completes when stderr is not consumed", async () => {
     const controller = createCommandProcess(["python"]);
     const stdout = collect(controller.process.stdout);
@@ -256,6 +313,20 @@ describe("CommandProcess", () => {
     await expect(stdout).rejects.toThrow("Streaming command cancelled.");
   });
 });
+
+async function collectUntilError<T>(
+  stream: AsyncIterable<T>,
+): Promise<{ error: unknown; items: T[] }> {
+  const items: T[] = [];
+  try {
+    for await (const item of stream) {
+      items.push(item);
+    }
+  } catch (error) {
+    return { error, items };
+  }
+  return { error: undefined, items };
+}
 
 async function collect<T>(stream: AsyncIterable<T>): Promise<T[]> {
   const values: T[] = [];

@@ -575,7 +575,7 @@ const resumed = await sandbox.logs.stream({
 await resumed.cancel();
 ```
 
-The default keep-alive command is silent. Log streams are line-oriented; `streamRaw()` is available when you need exact backend chunk boundaries.
+The default keep-alive command is silent. Log streams are line-oriented; `streamRaw()` is available when you need exact backend chunk boundaries. A raw chunk's `text` decodes that chunk alone, so a character split across chunks shows as U+FFFD there; decode `data` with one streaming `TextDecoder` to keep it.
 
 ## Files
 
