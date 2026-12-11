@@ -20,9 +20,8 @@ export function toStreamingInitRequest(request: StartCommandRequest): ExecStream
         container: toProtoContainerTarget(request.container),
         env: {},
         sandboxId: request.sandboxId,
-        // Without stdin, ask the server to close it so reads see EOF.
-        // Servers without this field ignore it and leave stdin open.
-        ...(request.stdin === true ? {} : { stdin: false }),
+        // Leave stdin unset until the server fixes output loss with stdin: false.
+        // Reproduction details: https://github.com/coreweave/cwsandbox-js/pull/130
         tty: false,
         ttyHeight: 0,
         ttyWidth: 0,

@@ -40,7 +40,7 @@ describe("streaming request helpers", () => {
     });
   });
 
-  it("asks for no stdin unless stdin is requested", () => {
+  it("leaves stdin unset whether or not stdin is requested", () => {
     const init = (stdin?: boolean) => {
       const request = toStreamingInitRequest({
         command: ["cat"],
@@ -50,10 +50,10 @@ describe("streaming request helpers", () => {
       return request.message.oneofKind === "init" ? request.message.init : undefined;
     };
 
-    expect(init()?.stdin).toBe(false);
-    expect(init(false)?.stdin).toBe(false);
-    expect(init(true)).toBeDefined();
-    expect(init(true)?.stdin).toBeUndefined();
+    for (const stdin of [undefined, false, true]) {
+      expect(init(stdin)).toBeDefined();
+      expect(init(stdin)).not.toHaveProperty("stdin");
+    }
   });
 
   it("maps TTY init and resize requests", () => {

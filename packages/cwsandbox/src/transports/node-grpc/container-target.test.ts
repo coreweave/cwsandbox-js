@@ -124,8 +124,8 @@ describe.each<Route>(["gateway", "direct"])("container target over %s", (route) 
 
     expect(recorder.unary.map((request) => request.container)).toEqual(["sidecar"]);
     expect(recorder.streamInits.map((init) => init.container)).toEqual(["sidecar", "sidecar"]);
-    // The server rejects stdin: false on a TTY, so the shell leaves it unset.
-    expect(recorder.streamInits.map((init) => init.stdin)).toEqual([false, undefined]);
+    // Neither streaming exec nor the shell sets stdin.
+    expect(recorder.streamInits.map((init) => init.stdin)).toEqual([undefined, undefined]);
     expect(recorder.logs.map((request) => request.container)).toEqual(["sidecar"]);
   });
 
@@ -161,8 +161,12 @@ describe.each<Route>(["gateway", "direct"])("container target over %s", (route) 
       "sidecar",
       "sidecar",
     ]);
-    // writeStream sends the file on stdin, so it must not ask for no stdin.
-    expect(recorder.streamInits.map((init) => init.stdin)).toEqual([false, false, undefined]);
+    // No streaming exec sets stdin, including writeStream, which sends the file on it.
+    expect(recorder.streamInits.map((init) => init.stdin)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
   });
 
   it("targets the primary when container is omitted or blank", async () => {
