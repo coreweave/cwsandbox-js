@@ -51,6 +51,7 @@ import type {
   DeleteOptions,
   FileSystemSnapshotResult,
   GetSandboxResult,
+  ResourceScope,
   Sandbox as PublicSandbox,
   SandboxContainerStatus,
   SandboxControl,
@@ -127,8 +128,8 @@ export class Sandbox implements PublicSandbox {
   private readonly runtime: SandboxRuntime;
   private statusUpdatedAtMs: number | undefined;
   private stopPromise: Promise<void> | undefined;
-  /** Whether `stopPromise` is a snapshot stop, which snapshot waiters may join. */
-  private stopSnapshotRequested = false;
+  /** Only snapshot callers requesting the same visibility can join a shared stop. */
+  private stopSnapshotScope: ResourceScope | undefined;
   private snapshotOnStopId: string | undefined;
   // Cleared once startup is over or a stop begins, so later waits keep the
   // normal backoff (Python parity). A wait already in flight keeps its own
@@ -344,16 +345,17 @@ export class Sandbox implements PublicSandbox {
   public async stop(options: StopOptions = {}): Promise<void> {
     validateStopOptions(options);
     const snapshotOnStop = options.snapshotOnStop === true;
-    if (snapshotOnStop) {
-      this.rejectUnsatisfiableSnapshotOnStop();
+    const scope = snapshotOnStop ? (options.snapshotScope ?? "tenant_org") : undefined;
+    if (scope !== undefined) {
+      this.rejectUnsatisfiableSnapshotOnStop(scope);
     }
     this.startupPollStartedAt = undefined;
 
     if (this.stopPromise === undefined) {
       // First caller's lifecycle RPC options win; missingOk is applied per waiter below.
-      this.stopSnapshotRequested = snapshotOnStop;
+      this.stopSnapshotScope = scope;
       const attempt: StopAttempt = { accepted: false };
-      const shared = this.runSharedStop(options, attempt);
+      const shared = this.runSharedStop({ ...options }, attempt);
       this.stopPromise = shared;
       // A stop that fails before the server accepted it changed nothing, so
       // drop it: a later stop() on this handle sends a new request. Once
@@ -362,7 +364,7 @@ export class Sandbox implements PublicSandbox {
       shared.catch(() => {
         if (!attempt.accepted && this.stopPromise === shared) {
           this.stopPromise = undefined;
-          this.stopSnapshotRequested = false;
+          this.stopSnapshotScope = undefined;
         }
       });
     }
@@ -389,12 +391,17 @@ export class Sandbox implements PublicSandbox {
    * only start a new stop or join a snapshot stop. Anything else would end
    * the sandbox without the snapshot the caller asked for.
    */
-  private rejectUnsatisfiableSnapshotOnStop(): void {
+  private rejectUnsatisfiableSnapshotOnStop(scope: ResourceScope): void {
     if (this.stopPromise !== undefined) {
-      if (this.stopSnapshotRequested) {
-        return;
+      if (this.stopSnapshotScope === undefined) {
+        throw this.snapshotOnStopConflict("a plain stop() already started on this handle.");
       }
-      throw this.snapshotOnStopConflict("a plain stop() already started on this handle.");
+      if (this.stopSnapshotScope !== scope) {
+        throw this.snapshotOnStopConflict(
+          "a stop with a different snapshot scope already started.",
+        );
+      }
+      return;
     }
     const status = this.metadata.status;
     if (status === "terminating") {
@@ -498,6 +505,7 @@ export class Sandbox implements PublicSandbox {
         sandboxId: this.sandboxId,
         gracefulShutdownSeconds,
         snapshotVolumes: scratchVolumeNames,
+        ...(options.snapshotScope === undefined ? {} : { snapshotScope: options.snapshotScope }),
         timeoutMs:
           DEFAULT_SNAPSHOT_TIMEOUT_MS +
           gracefulShutdownSeconds * 1000 +

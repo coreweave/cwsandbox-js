@@ -2531,6 +2531,14 @@ describe("node transport mappers", () => {
       });
     });
 
+    it("leaves unreported or unknown scope unset", () => {
+      for (const scope of [0, 999]) {
+        const record = toSdkFileSystemSnapshot(FileSystemSnapshot.create({ scope }));
+        expect(record.scope).toBeUndefined();
+        expect(record.createUserId).toBeUndefined();
+      }
+    });
+
     it("maps remaining Get/List fields and omits empty strings", () => {
       const createdAt = Timestamp.create({ nanos: 0, seconds: "1700000000" });
       expect(

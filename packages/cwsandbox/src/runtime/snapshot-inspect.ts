@@ -20,11 +20,6 @@ import { getFileSystemSnapshotRecord } from "./snapshot.js";
 
 const LIST_SNAPSHOTS_OPERATION = "List file-system snapshots";
 
-/**
- * List is a different algorithm from capture: token loop (the source filter
- * is sent on every page, since a page token is tied to it), then client-side
- * filters. Get delegates to `getFileSystemSnapshotRecord`.
- */
 export async function getSnapshotRecord(
   transport: SandboxTransport,
   snapshotId: string,
@@ -40,11 +35,17 @@ export async function getSnapshotRecord(
   });
 }
 
+/**
+ * List tokens are bound to both source and scope. Send the same filters on
+ * every page, then apply the state filter locally.
+ */
 export async function listSnapshotRecords(
   transport: SandboxTransport,
   options: ListSnapshotsOptions = {},
 ): Promise<readonly FileSystemSnapshotResult[]> {
   validateListSnapshotsOptions(options);
+  const filters = { ...options };
+  const { scope, sourceSandboxId } = filters;
 
   const overallTimeoutMs = options.timeoutMs ?? DEFAULT_LIST_ALL_TIMEOUT_MS;
   const deadline = Date.now() + overallTimeoutMs;
@@ -67,9 +68,8 @@ export async function listSnapshotRecords(
         return transport.listFileSystemSnapshots({
           timeoutMs: pageTimeoutMs,
           ...(pageToken === undefined ? {} : { pageToken }),
-          ...(options.sourceSandboxId === undefined
-            ? {}
-            : { sourceSandboxId: options.sourceSandboxId }),
+          ...(scope === undefined ? {} : { scope }),
+          ...(sourceSandboxId === undefined ? {} : { sourceSandboxId }),
           ...(options.signal === undefined ? {} : { signal: options.signal }),
         });
       },
@@ -86,7 +86,7 @@ export async function listSnapshotRecords(
 
     const nextPageToken = result.nextPageToken;
     if (nextPageToken === undefined || nextPageToken === "") {
-      return applySnapshotFilters(snapshots, options);
+      return applySnapshotFilters(snapshots, filters);
     }
 
     if (seenTokens.has(nextPageToken)) {
@@ -111,7 +111,10 @@ function applySnapshotFilters(
   options: ListSnapshotsOptions,
 ): readonly FileSystemSnapshotResult[] {
   return snapshots.filter((snapshot) => {
-    // The server already filters by source; this check is a cheap safety net.
+    // Verify the server-side filters before returning records to the caller.
+    if (options.scope !== undefined && snapshot.scope !== options.scope) {
+      return false;
+    }
     if (
       options.sourceSandboxId !== undefined &&
       snapshot.sourceSandboxId !== options.sourceSandboxId

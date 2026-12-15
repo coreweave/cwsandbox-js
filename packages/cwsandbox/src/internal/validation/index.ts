@@ -48,7 +48,22 @@ export function validateFileOptions(options: FileOptions): void {
   validateContainerTarget(options.container);
 }
 
+function validateSnapshotScope(options: object, name: "scope" | "snapshotScope"): void {
+  // JavaScript callers can supply the wrong option name. Never silently
+  // create an organization-wide snapshot when the caller asked for privacy.
+  const other = name === "scope" ? "snapshotScope" : "scope";
+  const record = options as Record<string, unknown>;
+  if (record[other] !== undefined) {
+    throw new CWSandboxValidationError(`Use ${name} instead of ${other} for this operation.`);
+  }
+  const value = record[name];
+  if (value !== undefined && value !== "user" && value !== "tenant_org") {
+    throw new CWSandboxValidationError(`${name} must be "user" or "tenant_org".`);
+  }
+}
+
 export function validateSnapshotOptions(options: SnapshotOptions): void {
+  validateSnapshotScope(options, "scope");
   validateRequestOptions(options);
   validateNonNegativeFinite(options.retryBudgetMs, "retryBudgetMs");
   validateOptionalNonBlankString(options.requestId, "requestId");
@@ -388,6 +403,10 @@ export function validateStopOptions(options: StopOptions): void {
   validateNonNegativeInteger(options.gracefulShutdownSeconds, "gracefulShutdownSeconds");
   validateOptionalBoolean(options.missingOk, "missingOk");
   validateOptionalBoolean(options.snapshotOnStop, "snapshotOnStop");
+  validateSnapshotScope(options, "snapshotScope");
+  if (options.snapshotScope !== undefined && options.snapshotOnStop !== true) {
+    throw new CWSandboxValidationError("snapshotScope requires snapshotOnStop: true.");
+  }
   validateOptionalBoolean(options.waitForSnapshot, "waitForSnapshot");
   validateOptionalNonBlankString(options.requestId, "requestId");
   if (
@@ -447,6 +466,7 @@ export function validateListSnapshotsOptions(options: ListSnapshotsOptions): voi
   rejectRemovedKeys(options, ["pageToken", "pageSize"]);
   validateRequestOptions(options);
   validateOptionalNonBlankString(options.sourceSandboxId, "sourceSandboxId");
+  validateSnapshotScope(options, "scope");
   if (options.state !== undefined && !FILE_SYSTEM_SNAPSHOT_STATES.has(options.state)) {
     throw new CWSandboxValidationError("state must be a file-system snapshot state.");
   }

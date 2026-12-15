@@ -39,6 +39,7 @@ describe("sandbox.snapshot", () => {
     const transport: SandboxTransport = {
       ...createFakeTransport(["running"]),
       async createFileSystemSnapshot(request) {
+        expect(request.scope).toBeUndefined();
         expect(request.sandboxId).toBe("sandbox-for-echo");
         expect(request.requestId).toMatch(
           /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
@@ -291,6 +292,10 @@ describe("sandbox.snapshot", () => {
   it("rejects invalid snapshot request options", async () => {
     const sandbox = await createClient().run(["echo", "hello"], { waitUntilRunning: false });
 
+    await expect(sandbox.snapshot({ snapshotScope: "user" } as never)).rejects.toThrow(/Use scope/);
+    await expect(sandbox.snapshot({ scope: "users" as never })).rejects.toThrow(
+      CWSandboxValidationError,
+    );
     await expect(sandbox.snapshot({ timeoutMs: Number.NaN })).rejects.toThrow(
       CWSandboxValidationError,
     );
@@ -324,6 +329,7 @@ describe("snapshot retry options", () => {
     const transport: SandboxTransport = {
       ...createFakeTransport(["running"]),
       async createFileSystemSnapshot(request) {
+        expect(request.scope).toBe("user");
         requests.push(request.requestId);
         if (clock.now() < 40_000) {
           throw new CWSandboxUnavailableError("provisioning", { retryDelayMs: 10_000 });
@@ -336,6 +342,7 @@ describe("snapshot retry options", () => {
       {
         ...clock,
         retryBudgetMs: 60_000,
+        scope: "user",
         requestId: "snapshot-request",
       },
     );

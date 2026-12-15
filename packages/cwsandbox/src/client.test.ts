@@ -879,7 +879,7 @@ describe("SandboxClient", () => {
       expect(getCalls).toBe(1);
     });
 
-    it("sends sourceSandboxId on every listSnapshots page and filters state client-side", async () => {
+    it("sends scope and sourceSandboxId on every listSnapshots page and filters state client-side", async () => {
       const listRequests: Parameters<SandboxTransport["listFileSystemSnapshots"]>[0][] = [];
       const transport: SandboxTransport = {
         ...createFakeTransport(),
@@ -890,10 +890,17 @@ describe("SandboxClient", () => {
               nextPageToken: "page-2",
               snapshots: [
                 createFakeSnapshot("snap-a", {
+                  scope: "user",
+                  sourceSandboxId: "sbx-1",
+                  state: "ready",
+                }),
+                createFakeSnapshot("snap-org", {
+                  scope: "tenant_org",
                   sourceSandboxId: "sbx-1",
                   state: "ready",
                 }),
                 createFakeSnapshot("snap-b", {
+                  scope: "user",
                   sourceSandboxId: "sbx-2",
                   state: "ready",
                 }),
@@ -903,6 +910,7 @@ describe("SandboxClient", () => {
           return {
             snapshots: [
               createFakeSnapshot("snap-c", {
+                scope: "user",
                 sourceSandboxId: "sbx-1",
                 state: "creating",
               }),
@@ -912,16 +920,24 @@ describe("SandboxClient", () => {
       };
 
       await expect(
-        createClient(transport).listSnapshots({ sourceSandboxId: "sbx-1", state: "ready" }),
+        createClient(transport).listSnapshots({
+          scope: "user",
+          sourceSandboxId: "sbx-1",
+          state: "ready",
+        }),
       ).resolves.toEqual([
-        createFakeSnapshot("snap-a", { sourceSandboxId: "sbx-1", state: "ready" }),
+        createFakeSnapshot("snap-a", { scope: "user", sourceSandboxId: "sbx-1", state: "ready" }),
       ]);
       expect(listRequests).toHaveLength(2);
-      expect(listRequests[0]).toMatchObject({ sourceSandboxId: "sbx-1" });
+      expect(listRequests[0]).toMatchObject({ sourceSandboxId: "sbx-1", scope: "user" });
       expect(listRequests[0]).not.toHaveProperty("pageToken");
       expect(listRequests[0]).not.toHaveProperty("pageSize");
       expect(listRequests[0]).not.toHaveProperty("state");
-      expect(listRequests[1]).toMatchObject({ pageToken: "page-2", sourceSandboxId: "sbx-1" });
+      expect(listRequests[1]).toMatchObject({
+        pageToken: "page-2",
+        sourceSandboxId: "sbx-1",
+        scope: "user",
+      });
       expect(listRequests[1]).not.toHaveProperty("pageSize");
     });
 
@@ -943,6 +959,7 @@ describe("SandboxClient", () => {
       await expect(createClient(transport).listSnapshots()).resolves.toHaveLength(2);
       expect(listRequests).toHaveLength(1);
       expect(listRequests[0]).not.toHaveProperty("sourceSandboxId");
+      expect(listRequests[0]).not.toHaveProperty("scope");
     });
   });
 
@@ -1239,6 +1256,9 @@ describe("SandboxClient", () => {
 
       await expect(client.getSnapshot("")).rejects.toThrow(CWSandboxValidationError);
       await expect(client.getSnapshot("   ")).rejects.toThrow(CWSandboxValidationError);
+      await expect(client.listSnapshots({ scope: "users" as never })).rejects.toThrow(
+        CWSandboxValidationError,
+      );
       await expect(client.listSnapshots({ state: "bogus" as "ready" })).rejects.toThrow(
         CWSandboxValidationError,
       );

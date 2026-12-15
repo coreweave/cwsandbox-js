@@ -69,11 +69,13 @@ describeWithCredentials("live file-system snapshot smoke", { sequential: true },
             logProcessResult("seed scratch mount", write);
             expect(write.exitCode).toBe(0);
 
-            const snapshot = await source.snapshot();
+            const snapshot = await source.snapshot({ scope: "user" });
             snapshotId = snapshot.snapshotId;
             snapshotIds.push(snapshot.snapshotId);
             expect(snapshot.snapshotId).toMatch(/\S/);
             expect(snapshot.state).toBe("ready");
+            expect(snapshot.scope).toBe("user");
+            expect(snapshot.createUserId).toMatch(/\S/);
             console.log("created snapshot", {
               objectBucket: snapshot.objectBucket,
               snapshotId: snapshot.snapshotId,
@@ -98,8 +100,23 @@ describeWithCredentials("live file-system snapshot smoke", { sequential: true },
         expect(inspected.state).toBe("ready");
         expect(inspected.sourceSandboxId).toBe(expectedSourceSandboxId);
 
-        const listed = await client.listSnapshots({ sourceSandboxId: expectedSourceSandboxId });
-        expect(listed.some((row) => row.snapshotId === restoreFromSnapshotId)).toBe(true);
+        expect(inspected.scope).toBe("user");
+        const listed = await client.listSnapshots({
+          sourceSandboxId: expectedSourceSandboxId,
+          scope: "user",
+        });
+        expect(listed).toMatchObject([
+          {
+            snapshotId: restoreFromSnapshotId,
+            scope: "user",
+            createUserId: inspected.createUserId,
+          },
+        ]);
+        const shared = await client.listSnapshots({
+          sourceSandboxId: expectedSourceSandboxId,
+          scope: "tenant_org",
+        });
+        expect(shared).toEqual([]);
 
         await withDedicatedTaggedSandbox(
           client,
@@ -181,6 +198,7 @@ describeWithCredentials("live file-system snapshot smoke", { sequential: true },
             snapshotIds.push(snapshot.snapshotId);
             expect(snapshot.snapshotId).toMatch(/\S/);
             expect(snapshot.state).toBe("ready");
+            expect(snapshot.scope).toBe("tenant_org");
             console.log("created named-volume snapshot", {
               objectBucket: snapshot.objectBucket,
               snapshotId: snapshot.snapshotId,

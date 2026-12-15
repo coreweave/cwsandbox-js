@@ -162,6 +162,7 @@ async function createSnapshot(
       async ({ timeoutMs }) =>
         runtime.transport.createFileSystemSnapshot({
           requestId,
+          ...(options.scope === undefined ? {} : { scope: options.scope }),
           sandboxId: runtime.sandboxId,
           timeoutMs:
             options.retryBudgetMs === 0

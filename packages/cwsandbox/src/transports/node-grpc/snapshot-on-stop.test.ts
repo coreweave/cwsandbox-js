@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CWSandboxTransportError, CWSandboxUnavailableError } from "../../errors.js";
 import { CWSANDBOX_INVALID_REQUEST } from "../../internal/error-info.js";
+import { ResourceScope } from "./generated/coreweave/sandbox/v1/resource_scope.js";
 import {
   Sandbox as ProtoSandbox,
   ScratchVolume,
@@ -39,6 +40,7 @@ describe("GrpcSandboxTransport snapshot stop", () => {
       gracefulShutdownSeconds: 30,
       requestId: "stop-1",
       sandboxId: "sbx",
+      snapshotScope: "user",
       snapshotVolumes: ["workspace", "cache"],
       timeoutMs: 665_000,
     });
@@ -50,6 +52,7 @@ describe("GrpcSandboxTransport snapshot stop", () => {
       gracePeriodSeconds: 30,
       requestId: "stop-1",
       sandboxId: "sbx",
+      snapshotScope: ResourceScope.USER,
       snapshotVolumes: ["workspace", "cache"],
     });
     expect(deleteSandbox.mock.calls[0]?.[1]).toMatchObject({ timeout: 665_000 });

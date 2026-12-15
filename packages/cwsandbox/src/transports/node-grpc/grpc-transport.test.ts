@@ -13,9 +13,11 @@ import {
 } from "../../errors.js";
 import { CWSANDBOX_RUNNER_SHARD_RETIRING } from "../../internal/error-info.js";
 import type { DirectDataPlaneLease } from "./direct-data-plane.js";
+import { ResourceScope } from "./generated/coreweave/sandbox/v1/resource_scope.js";
 import {
   ExecResponse,
   GetSandboxBuildLogsResponse,
+  FileSystemSnapshot,
   ListFileSystemSnapshotsResponse,
   PurgeSandboxesResponse,
 } from "./generated/coreweave/sandbox/v1/sandbox.js";
@@ -189,6 +191,36 @@ describe("exec retry on a retiring runner shard", () => {
   });
 });
 
+describe("createFileSystemSnapshot request", () => {
+  it("sends user scope and returns the server's scope and creator", async () => {
+    const transport = new GrpcSandboxTransport({ apiKey: "test", baseUrl: "http://127.0.0.1:1" });
+    const create = vi
+      .spyOn(transport.clients.client, "createFileSystemSnapshot")
+      .mockImplementation(
+        () =>
+          ({
+            response: Promise.resolve(
+              FileSystemSnapshot.create({
+                fileSystemSnapshotId: "snap-1",
+                scope: ResourceScope.USER,
+                createUserId: "u-1",
+              }),
+            ),
+          }) as unknown as ReturnType<typeof transport.clients.client.createFileSystemSnapshot>,
+      );
+    const snapshot = await transport.createFileSystemSnapshot({
+      requestId: "req-1",
+      sandboxId: "sbx-1",
+      scope: "user",
+    });
+    expect(create.mock.calls[0]?.[0]).toMatchObject({
+      scope: ResourceScope.USER,
+      requestId: "req-1",
+    });
+    expect(snapshot).toMatchObject({ scope: "user", createUserId: "u-1" });
+  });
+});
+
 describe("listFileSystemSnapshots request", () => {
   function spyOnList() {
     const transport = new GrpcSandboxTransport({ apiKey: "test", baseUrl: "http://127.0.0.1:1" });
@@ -204,10 +236,15 @@ describe("listFileSystemSnapshots request", () => {
   it("sends sourceSandboxId and pageToken on the List RPC", async () => {
     const { list, transport } = spyOnList();
 
-    await transport.listFileSystemSnapshots({ pageToken: "page-2", sourceSandboxId: "sbx-1" });
+    await transport.listFileSystemSnapshots({
+      scope: "tenant_org",
+      pageToken: "page-2",
+      sourceSandboxId: "sbx-1",
+    });
 
     expect(list.mock.calls[0]?.[0]).toMatchObject({
       pageToken: "page-2",
+      scope: ResourceScope.TENANT_ORG,
       sourceSandboxId: "sbx-1",
     });
   });
@@ -217,7 +254,11 @@ describe("listFileSystemSnapshots request", () => {
 
     await transport.listFileSystemSnapshots({});
 
-    expect(list.mock.calls[0]?.[0]).toMatchObject({ pageToken: "", sourceSandboxId: "" });
+    expect(list.mock.calls[0]?.[0]).toMatchObject({
+      pageToken: "",
+      sourceSandboxId: "",
+      scope: ResourceScope.UNSPECIFIED,
+    });
   });
 });
 

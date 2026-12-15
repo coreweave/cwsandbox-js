@@ -232,6 +232,9 @@ describe("stop({ snapshotOnStop: true })", () => {
     [{ requestId: "k" }, /require snapshotOnStop/],
     [{ requestId: " ", snapshotOnStop: true }, /requestId/],
     [{ snapshotOnStop: "yes" }, /snapshotOnStop/],
+    [{ snapshotScope: "user" }, /snapshotScope requires snapshotOnStop/],
+    [{ snapshotOnStop: true, snapshotScope: "users" }, /snapshotScope/],
+    [{ snapshotOnStop: true, scope: "user" }, /Use snapshotScope/],
   ])("rejects %j", async (options, message) => {
     const { stops, transport } = recording();
     const sandbox = await createClient(transport).run(["sleep"], WITH_SCRATCH);
@@ -280,13 +283,28 @@ describe("stop({ snapshotOnStop: true }) conflicts", () => {
 
     await Promise.all([
       sandbox.stop({ snapshotOnStop: true }),
-      sandbox.stop({ snapshotOnStop: true }),
+      sandbox.stop({ snapshotOnStop: true, snapshotScope: "tenant_org" }),
       sandbox.stop(),
     ]);
     await sandbox.stop({ snapshotOnStop: true });
 
     expect(stops).toHaveLength(1);
     expect(sandbox.fileSystemSnapshotId).toBe("snapshot-1");
+  });
+
+  it("rejects a different scope during and after a shared snapshot stop", async () => {
+    const { stops, transport } = recording();
+    const sandbox = await createClient(transport).run(["sleep"], WITH_SCRATCH);
+    const first = sandbox.stop({ snapshotOnStop: true, snapshotScope: "user" });
+    await expect(sandbox.stop({ snapshotOnStop: true })).rejects.toBeInstanceOf(
+      CWSandboxSnapshotOnStopConflictError,
+    );
+    await first;
+    await expect(
+      sandbox.stop({ snapshotOnStop: true, snapshotScope: "tenant_org" }),
+    ).rejects.toBeInstanceOf(CWSandboxSnapshotOnStopConflictError);
+    expect(stops).toHaveLength(1);
+    expect(stops[0]).toMatchObject({ snapshotScope: "user", snapshotVolumes: ["workspace"] });
   });
 
   it("still lets a plain stop observe a terminating sandbox", async () => {
