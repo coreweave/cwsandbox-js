@@ -12,6 +12,7 @@ import { UnknownFieldHandler } from "@protobuf-ts/runtime";
 import type { PartialMessage } from "@protobuf-ts/runtime";
 import { reflectionMergePartial } from "@protobuf-ts/runtime";
 import { MessageType } from "@protobuf-ts/runtime";
+import { ResourceScope } from "./resource_scope.js";
 import { Timestamp } from "../../../google/protobuf/timestamp.js";
 import { RuntimeClass } from "./runtime_class.js";
 // ----------------------------------------------------------------------------
@@ -32,9 +33,8 @@ export interface Sandbox {
     sandboxId: string;
     /**
      * Desired workload. Required on create and immutable thereafter. It is absent
-     * when v1 projects a sandbox created through v1beta2, which has no v1
-     * SandboxSpec. It is also absent in STATE_PREPARING, and after an image fill
-     * fails before the spec is stored.
+     * for historical rows created before v1 that have no stored SandboxSpec, in
+     * STATE_PREPARING, and after an image fill fails before the spec is stored.
      * When create used a template, this is the resolved spec from
      * that create — never re-read from the live template.
      *
@@ -277,6 +277,13 @@ export interface SandboxSpec {
      * @generated from protobuf field: bool headless_services = 18
      */
     headlessServices: boolean;
+    /**
+     * Unset selects on-demand capacity. PREEMPTIBLE requests are rejected with
+     * PERMISSION_DENIED (reason CWSANDBOX_CAPACITY_TYPE_NOT_ALLOWED).
+     *
+     * @generated from protobuf field: coreweave.sandbox.v1.CapacityType capacity_type = 19
+     */
+    capacityType: CapacityType;
 }
 /**
  * SecurityContext sets in-guest privilege for a container. These settings are
@@ -691,6 +698,13 @@ export interface PartialSandboxSpec {
      * @generated from protobuf field: optional bool headless_services = 18
      */
     headlessServices?: boolean;
+    /**
+     * Same meaning and field number as SandboxSpec.capacity_type. An explicit
+     * ON_DEMAND value replaces a template's PREEMPTIBLE value.
+     *
+     * @generated from protobuf field: coreweave.sandbox.v1.CapacityType capacity_type = 19
+     */
+    capacityType: CapacityType;
 }
 /**
  * SandboxStatus is the observed state of a sandbox.
@@ -825,6 +839,13 @@ export interface SandboxStatus {
      * @generated from protobuf field: coreweave.sandbox.v1.DNSEgressMode effective_dns_egress = 20
      */
     effectiveDnsEgress: DNSEgressMode;
+    /**
+     * Capacity type applied to this sandbox. UNSPECIFIED when the applied
+     * capacity type is unavailable.
+     *
+     * @generated from protobuf field: coreweave.sandbox.v1.CapacityType effective_capacity_type = 22
+     */
+    effectiveCapacityType: CapacityType;
 }
 /**
  * ContainerStatus is the observed state of a single container.
@@ -1615,8 +1636,10 @@ export interface ObjectStorageAccess {
     permission: ObjectStoragePermission;
     /**
      * Optional object-prefix that scopes the minted credential to a sub-path
-     * within the granted buckets. Stamped verbatim into the CAIOS bucket policy;
-     * see v1beta2 ObjectStorageAccess.object_prefix for the validation contract.
+     * within the granted buckets. Stamped verbatim into the CAIOS bucket policy.
+     * Validated (InvalidArgument otherwise): must start with an alphanumeric,
+     * contain only characters [a-zA-Z0-9._/-], contain no ".." or "//", be at
+     * most 512 bytes, and end with "/".
      *
      * @generated from protobuf field: string object_prefix = 3
      */
@@ -1966,44 +1989,167 @@ export interface ListSandboxesRequest {
      */
     pageToken: string;
     /**
+     * Deprecated: prefer `filter` (for example, `"my-tag" in spec.tags`). Note
+     * that `filter` requires a creation-time lower bound (`created_after` or a
+     * `status.create_time` lower bound in `filter`) when terminal sandboxes are
+     * included and scans at most 1,000 candidates; this field remains supported
+     * for unbounded legacy callers. Cannot be combined with a non-empty `filter`,
+     * `order_by`, `created_after`, or `created_before`.
      * Filter: sandboxes matching all tags (AND).
      *
-     * @generated from protobuf field: repeated string tags = 3
+     * @deprecated
+     * @generated from protobuf field: repeated string tags = 3 [deprecated = true]
      */
     tags: string[];
     /**
+     * Deprecated: prefer `filter` (for example, `status.state == "STATE_RUNNING"`).
+     * Note that `filter` requires a creation-time lower bound (`created_after` or
+     * a `status.create_time` lower bound in `filter`) when terminal sandboxes are
+     * included; this field remains supported for legacy callers. Cannot be
+     * combined with a non-empty `filter`, `order_by`, `created_after`, or
+     * `created_before`.
      * Filter: only sandboxes in this state (STATE_UNSPECIFIED = any).
      *
-     * @generated from protobuf field: coreweave.sandbox.v1.State state = 4
+     * @deprecated
+     * @generated from protobuf field: coreweave.sandbox.v1.State state = 4 [deprecated = true]
      */
     state: State;
     /**
      * Include terminal sandboxes within the retention window. Defaults to
-     * active-only.
+     * active-only unless set true or `filter` positively matches a terminal
+     * `status.state`. When `filter` or `order_by` is set and terminal sandboxes
+     * are included, the request must supply a creation-time lower bound via
+     * `created_after` or a top-level `status.create_time` lower bound in `filter`
+     * (for example, `status.create_time >= timestamp(...)`).
      *
      * @generated from protobuf field: bool show_terminated = 5
      */
     showTerminated: boolean;
     /**
+     * Deprecated: prefer `filter` (for example,
+     * `status.runner_id in ["r-1", "r-2"]`). Note that `filter` requires a
+     * creation-time lower bound (`created_after` or a `status.create_time` lower
+     * bound in `filter`) when terminal sandboxes are included and scans at most
+     * 1,000 candidates; this field remains supported for unbounded legacy
+     * callers. Cannot be combined with a non-empty `filter`, `order_by`,
+     * `created_after`, or `created_before`.
      * Filter: sandboxes on any of these runners.
      *
-     * @generated from protobuf field: repeated string runner_ids = 6
+     * @deprecated
+     * @generated from protobuf field: repeated string runner_ids = 6 [deprecated = true]
      */
     runnerIds: string[];
     /**
+     * Deprecated: prefer `filter` (for example,
+     * `"vol-1" in status.attached_volume_ids`). Note that `filter` requires a
+     * creation-time lower bound (`created_after` or a `status.create_time` lower
+     * bound in `filter`) when terminal sandboxes are included and scans at most
+     * 1,000 candidates; this field remains supported for unbounded legacy
+     * callers. Cannot be combined with a non-empty `filter`, `order_by`,
+     * `created_after`, or `created_before`.
      * Filter: sandboxes with any of these registered Volumes attached.
      *
-     * @generated from protobuf field: repeated string volume_ids = 7
+     * @deprecated
+     * @generated from protobuf field: repeated string volume_ids = 7 [deprecated = true]
      */
     volumeIds: string[];
     /**
      * Direction of the creation-time ordering, with sandbox_id breaking ties.
      * Unspecified means descending: newest first. A page_token must be reused
-     * with the direction that produced it.
+     * with the direction that produced it. When combined with `order_by`,
+     * `order_by` must target `status.create_time` in the matching direction.
      *
      * @generated from protobuf field: coreweave.sandbox.v1.SortDirection sort_direction = 8
      */
     sortDirection: SortDirection;
+    /**
+     * Boolean CEL filter expression evaluated against supported Sandbox fields
+     * using proto snake_case paths (`sandbox_id`, `display_name`, `status.state`,
+     * `status.create_time`, `status.runner_id`, `spec.mode`,
+     * `status.resource_usage.cpu_millicores`, `status.resource_usage.memory_mb`,
+     * `status.resource_usage.gpu_count`, `status.attached_volume_ids`,
+     * `spec.tags`; for example: `status.state == "STATE_RUNNING" && "gpu" in
+     * spec.tags && display_name.lowerAscii().contains("train")`).
+     *
+     * An empty string is treated as unset; a whitespace-only string returns
+     * INVALID_ARGUMENT. Cannot be combined with the deprecated `tags`, `state`,
+     * `runner_ids`, or `volume_ids` fields. When terminal sandboxes are in scope
+     * (`show_terminated=true` or matching a terminal `status.state`), the request
+     * must include a creation-time lower bound via `created_after` or a top-level
+     * `status.create_time` lower bound in `filter` (`>`, `>=`, or `==`). Any
+     * `status.create_time` predicates in `filter` are intersected with
+     * `created_after` and `created_before`. Sandboxes in STATE_PREPARING are
+     * evaluated with `spec.mode` unset and empty `spec.tags` and
+     * `status.attached_volume_ids` (matching the rendered response). Legacy
+     * sandboxes created without a v1 spec evaluate `spec.tags` and `spec.mode`
+     * against their stored values.
+     *
+     * Filters without a direct index scan at most 1,000 candidates and return
+     * FAILED_PRECONDITION (CWSANDBOX_LIST_QUERY_TOO_EXPENSIVE) when the
+     * candidate scope exceeds that limit; narrow `created_after`/`created_before`
+     * (or `status.create_time`) or set `show_terminated=false` to reduce scope.
+     * Invalid syntax, unsupported fields, invalid enum values, unsupported
+     * operators, missing terminal time bounds, or overly complex expressions
+     * return INVALID_ARGUMENT (CWSANDBOX_INVALID_REQUEST). Heavy scan concurrency
+     * limits return RESOURCE_EXHAUSTED (CWSANDBOX_LIST_QUERY_LIMIT_EXCEEDED) with
+     * RetryInfo. Deployments that do not support filtering return UNIMPLEMENTED
+     * (CWSANDBOX_NOT_IMPLEMENTED). A page_token must be reused with the same
+     * filter.
+     *
+     * @generated from protobuf field: optional string filter = 9
+     */
+    filter?: string;
+    /**
+     * Ordering specification of the form `<field>` or `<field> asc|desc`
+     * (omitting direction defaults to `asc`), with `sandbox_id` breaking ties in
+     * the same direction. Supported fields: `status.create_time`, `display_name`,
+     * `spec.mode`, `status.state`, `status.runner_id`,
+     * `status.resource_usage.cpu_millicores`, `status.resource_usage.memory_mb`,
+     * `status.resource_usage.gpu_count`. Missing values sort last in both
+     * directions (`spec.mode` is missing for STATE_PREPARING sandboxes; legacy
+     * sandboxes without a v1 spec sort by their stored mode).
+     *
+     * When `show_terminated=true` (or `filter` includes terminal states), the
+     * request must supply a creation-time lower bound via `created_after` or a
+     * top-level `status.create_time` lower bound in `filter`. Cannot be combined
+     * with the deprecated `tags`, `state`, `runner_ids`, or `volume_ids` fields.
+     * Ordering by fields other than `status.create_time` scans at most 1,000 candidates and returns
+     * FAILED_PRECONDITION (CWSANDBOX_LIST_QUERY_TOO_EXPENSIVE) when the candidate
+     * scope exceeds that limit; narrow `created_after`/`created_before` or
+     * `filter`, or set `show_terminated=false` to reduce scope. Deployments that
+     * do not support `order_by` return UNIMPLEMENTED (CWSANDBOX_NOT_IMPLEMENTED).
+     * A page_token must be reused with the same ordering.
+     *
+     * @generated from protobuf field: optional string order_by = 10
+     */
+    orderBy?: string;
+    /**
+     * Inclusive creation-time lower bound (`status.create_time >= created_after`).
+     * Satisfies the creation-time lower-bound requirement when listing terminal
+     * sandboxes with `filter` or `order_by`, and composes with `created_before`
+     * and any `status.create_time` predicates in `filter` by intersection. Cannot
+     * be combined with the deprecated `tags`, `state`, `runner_ids`, or
+     * `volume_ids` fields. Deployments that do not support creation-time bounds
+     * return UNIMPLEMENTED (CWSANDBOX_NOT_IMPLEMENTED). A page_token must be
+     * reused with the same `created_after`.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp created_after = 11
+     */
+    createdAfter?: Timestamp;
+    /**
+     * Exclusive creation-time upper bound (`status.create_time < created_before`).
+     * When both `created_after` and `created_before` are set, `created_before`
+     * must be strictly greater than `created_after` or INVALID_ARGUMENT
+     * (CWSANDBOX_INVALID_REQUEST) is returned. Composes with `created_after` and
+     * any `status.create_time` predicates in `filter` by intersection. Cannot be
+     * combined with the deprecated `tags`, `state`, `runner_ids`, or `volume_ids`
+     * fields. Deployments that do not support creation-time bounds return
+     * UNIMPLEMENTED (CWSANDBOX_NOT_IMPLEMENTED). A page_token must be reused with
+     * the same `created_before`.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp created_before = 12
+     */
+    createdBefore?: Timestamp;
 }
 /**
  * @generated from protobuf message coreweave.sandbox.v1.ListSandboxesResponse
@@ -2014,6 +2160,8 @@ export interface ListSandboxesResponse {
      */
     sandboxes: Sandbox[];
     /**
+     * Opaque token for the next page, empty when no more results remain.
+     *
      * @generated from protobuf field: string next_page_token = 2
      */
     nextPageToken: string;
@@ -2054,7 +2202,7 @@ export interface DeleteSandboxRequest {
      * redispatching the destructive command. Reusing it with different known
      * request fields is rejected. This field is ignored when snapshot_volumes is
      * empty: Plain Delete is naturally idempotent, does not inspect or persist a
-     * snapshot receipt, and retains the v1beta2 cancel-then-stop lifecycle.
+     * snapshot receipt, and cancels in-flight snapshots before stopping.
      * Snapshot volume order is part of request identity.
      * Without a token, retrying snapshot-on-delete may create and dispatch a new
      * batch. An exact replay returns the original receipt even when its snapshots
@@ -2070,6 +2218,19 @@ export interface DeleteSandboxRequest {
      * @generated from protobuf field: bool allow_missing = 5
      */
     allowMissing: boolean;
+    /**
+     * Visibility scope applied uniformly to every snapshot created from
+     * snapshot_volumes. Unspecified defaults to RESOURCE_SCOPE_TENANT_ORG and is
+     * not inherited from a restored source snapshot; specify RESOURCE_SCOPE_USER
+     * explicitly to keep snapshots of a restored sandbox private. Ignored when
+     * snapshot_volumes is empty. Part of request_id identity; reusing request_id
+     * with a different snapshot_scope returns CWSANDBOX_REQUEST_ID_CONFLICT.
+     * Setting RESOURCE_SCOPE_USER requires the caller to be the sandbox owner
+     * (CWSANDBOX_PERMISSION_DENIED otherwise).
+     *
+     * @generated from protobuf field: coreweave.sandbox.v1.ResourceScope snapshot_scope = 6
+     */
+    snapshotScope: ResourceScope;
 }
 /**
  * @generated from protobuf message coreweave.sandbox.v1.DeleteSandboxResponse
@@ -2831,6 +2992,26 @@ export interface FileSystemSnapshot {
      * @generated from protobuf field: string request_id = 12
      */
     requestId: string;
+    /**
+     * Immutable visibility scope of the snapshot. For RESOURCE_SCOPE_USER,
+     * organization administrators (sandbox_admin) may get, list, and delete
+     * snapshots to manage organization quotas, while restore is strictly
+     * owner-only. Unauthorized lookups return CWSANDBOX_FSS_NOT_FOUND, except
+     * DeleteFileSystemSnapshot with allow_missing=true, which returns an empty
+     * response without modifying the snapshot. On bring-your-own object-storage
+     * buckets, storage-layer isolation depends on applying the documented
+     * customer bucket policy; misconfigured customer bucket policies are not
+     * enforced by the platform.
+     *
+     * @generated from protobuf field: coreweave.sandbox.v1.ResourceScope scope = 13
+     */
+    scope: ResourceScope;
+    /**
+     * User id of the user who created the snapshot.
+     *
+     * @generated from protobuf field: string create_user_id = 14
+     */
+    createUserId: string;
 }
 /**
  * @generated from protobuf message coreweave.sandbox.v1.CreateFileSystemSnapshotRequest
@@ -2856,6 +3037,20 @@ export interface CreateFileSystemSnapshotRequest {
      * @generated from protobuf field: string scratch_volume_name = 3
      */
     scratchVolumeName: string;
+    /**
+     * Immutable visibility scope for the created snapshot. Unspecified defaults
+     * to RESOURCE_SCOPE_TENANT_ORG and is not inherited from a restored source
+     * snapshot; specify RESOURCE_SCOPE_USER explicitly to keep snapshots of a
+     * restored sandbox private. Part of request_id identity; reusing request_id
+     * with a different scope returns CWSANDBOX_REQUEST_ID_CONFLICT. Setting
+     * RESOURCE_SCOPE_USER requires the caller to be the sandbox owner
+     * (CWSANDBOX_PERMISSION_DENIED otherwise). On bring-your-own object-storage
+     * buckets, storage-layer isolation depends on applying the documented
+     * customer bucket policy.
+     *
+     * @generated from protobuf field: coreweave.sandbox.v1.ResourceScope scope = 4
+     */
+    scope: ResourceScope;
 }
 /**
  * @generated from protobuf message coreweave.sandbox.v1.GetFileSystemSnapshotRequest
@@ -2884,6 +3079,14 @@ export interface ListFileSystemSnapshotsRequest {
      * @generated from protobuf field: string source_sandbox_id = 3
      */
     sourceSandboxId: string;
+    /**
+     * Filter to snapshots with a specific visibility scope. Unspecified returns
+     * all visible scopes. Bound to page_token; replaying a page_token with a
+     * different scope returns CWSANDBOX_INVALID_CURSOR.
+     *
+     * @generated from protobuf field: coreweave.sandbox.v1.ResourceScope scope = 4
+     */
+    scope: ResourceScope;
 }
 /**
  * @generated from protobuf message coreweave.sandbox.v1.ListFileSystemSnapshotsResponse
@@ -3528,6 +3731,25 @@ export enum SandboxDataProtocol {
      */
     CONNECT_H2_V1 = 1
 }
+/**
+ * CapacityType selects the capacity on which a sandbox runs.
+ *
+ * @generated from protobuf enum coreweave.sandbox.v1.CapacityType
+ */
+export enum CapacityType {
+    /**
+     * @generated from protobuf enum value: CAPACITY_TYPE_UNSPECIFIED = 0;
+     */
+    UNSPECIFIED = 0,
+    /**
+     * @generated from protobuf enum value: CAPACITY_TYPE_ON_DEMAND = 1;
+     */
+    ON_DEMAND = 1,
+    /**
+     * @generated from protobuf enum value: CAPACITY_TYPE_PREEMPTIBLE = 2;
+     */
+    PREEMPTIBLE = 2
+}
 // @generated message type with reflection information, may provide speed optimized methods
 class Sandbox$Type extends MessageType<Sandbox> {
     constructor() {
@@ -3648,7 +3870,8 @@ class SandboxSpec$Type extends MessageType<SandboxSpec> {
             { no: 15, name: "runtime_class", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
             { no: 16, name: "network_config_id", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
             { no: 17, name: "runtime_class_selection", kind: "enum", T: () => ["coreweave.sandbox.v1.RuntimeClass", RuntimeClass, "RUNTIME_CLASS_"], options: { "google.api.field_behavior": ["OPTIONAL"] } },
-            { no: 18, name: "headless_services", kind: "scalar", T: 8 /*ScalarType.BOOL*/, options: { "google.api.field_behavior": ["OPTIONAL"] } }
+            { no: 18, name: "headless_services", kind: "scalar", T: 8 /*ScalarType.BOOL*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
+            { no: 19, name: "capacity_type", kind: "enum", T: () => ["coreweave.sandbox.v1.CapacityType", CapacityType, "CAPACITY_TYPE_"], options: { "google.api.field_behavior": ["OPTIONAL"] } }
         ]);
     }
     create(value?: PartialMessage<SandboxSpec>): SandboxSpec {
@@ -3667,6 +3890,7 @@ class SandboxSpec$Type extends MessageType<SandboxSpec> {
         message.networkConfigId = "";
         message.runtimeClassSelection = 0;
         message.headlessServices = false;
+        message.capacityType = 0;
         if (value !== undefined)
             reflectionMergePartial<SandboxSpec>(this, message, value);
         return message;
@@ -3723,6 +3947,9 @@ class SandboxSpec$Type extends MessageType<SandboxSpec> {
                     break;
                 case /* bool headless_services */ 18:
                     message.headlessServices = reader.bool();
+                    break;
+                case /* coreweave.sandbox.v1.CapacityType capacity_type */ 19:
+                    message.capacityType = reader.int32();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -3800,6 +4027,9 @@ class SandboxSpec$Type extends MessageType<SandboxSpec> {
         /* bool headless_services = 18; */
         if (message.headlessServices !== false)
             writer.tag(18, WireType.Varint).bool(message.headlessServices);
+        /* coreweave.sandbox.v1.CapacityType capacity_type = 19; */
+        if (message.capacityType !== 0)
+            writer.tag(19, WireType.Varint).int32(message.capacityType);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -4344,7 +4574,8 @@ class PartialSandboxSpec$Type extends MessageType<PartialSandboxSpec> {
             { no: 15, name: "runtime_class", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
             { no: 16, name: "network_config_id", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
             { no: 17, name: "runtime_class_selection", kind: "enum", opt: true, T: () => ["coreweave.sandbox.v1.RuntimeClass", RuntimeClass, "RUNTIME_CLASS_"], options: { "google.api.field_behavior": ["OPTIONAL"] } },
-            { no: 18, name: "headless_services", kind: "scalar", opt: true, T: 8 /*ScalarType.BOOL*/, options: { "google.api.field_behavior": ["OPTIONAL"] } }
+            { no: 18, name: "headless_services", kind: "scalar", opt: true, T: 8 /*ScalarType.BOOL*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
+            { no: 19, name: "capacity_type", kind: "enum", T: () => ["coreweave.sandbox.v1.CapacityType", CapacityType, "CAPACITY_TYPE_"], options: { "google.api.field_behavior": ["OPTIONAL"] } }
         ]);
     }
     create(value?: PartialMessage<PartialSandboxSpec>): PartialSandboxSpec {
@@ -4361,6 +4592,7 @@ class PartialSandboxSpec$Type extends MessageType<PartialSandboxSpec> {
         message.mode = 0;
         message.runtimeClass = "";
         message.networkConfigId = "";
+        message.capacityType = 0;
         if (value !== undefined)
             reflectionMergePartial<PartialSandboxSpec>(this, message, value);
         return message;
@@ -4417,6 +4649,9 @@ class PartialSandboxSpec$Type extends MessageType<PartialSandboxSpec> {
                     break;
                 case /* optional bool headless_services */ 18:
                     message.headlessServices = reader.bool();
+                    break;
+                case /* coreweave.sandbox.v1.CapacityType capacity_type */ 19:
+                    message.capacityType = reader.int32();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -4494,6 +4729,9 @@ class PartialSandboxSpec$Type extends MessageType<PartialSandboxSpec> {
         /* optional bool headless_services = 18; */
         if (message.headlessServices !== undefined)
             writer.tag(18, WireType.Varint).bool(message.headlessServices);
+        /* coreweave.sandbox.v1.CapacityType capacity_type = 19; */
+        if (message.capacityType !== 0)
+            writer.tag(19, WireType.Varint).int32(message.capacityType);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -4526,7 +4764,8 @@ class SandboxStatus$Type extends MessageType<SandboxStatus> {
             { no: 17, name: "effective_resource_requirements", kind: "message", T: () => ResourceRequirements, options: { "google.api.field_behavior": ["OUTPUT_ONLY"] } },
             { no: 18, name: "attached_volume_ids", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OUTPUT_ONLY"] } },
             { no: 19, name: "effective_runtime_class", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OUTPUT_ONLY"] } },
-            { no: 20, name: "effective_dns_egress", kind: "enum", T: () => ["coreweave.sandbox.v1.DNSEgressMode", DNSEgressMode], options: { "google.api.field_behavior": ["OUTPUT_ONLY"] } }
+            { no: 20, name: "effective_dns_egress", kind: "enum", T: () => ["coreweave.sandbox.v1.DNSEgressMode", DNSEgressMode], options: { "google.api.field_behavior": ["OUTPUT_ONLY"] } },
+            { no: 22, name: "effective_capacity_type", kind: "enum", T: () => ["coreweave.sandbox.v1.CapacityType", CapacityType, "CAPACITY_TYPE_"], options: { "google.api.field_behavior": ["OUTPUT_ONLY"] } }
         ]);
     }
     create(value?: PartialMessage<SandboxStatus>): SandboxStatus {
@@ -4543,6 +4782,7 @@ class SandboxStatus$Type extends MessageType<SandboxStatus> {
         message.attachedVolumeIds = [];
         message.effectiveRuntimeClass = "";
         message.effectiveDnsEgress = 0;
+        message.effectiveCapacityType = 0;
         if (value !== undefined)
             reflectionMergePartial<SandboxStatus>(this, message, value);
         return message;
@@ -4608,6 +4848,9 @@ class SandboxStatus$Type extends MessageType<SandboxStatus> {
                     break;
                 case /* coreweave.sandbox.v1.DNSEgressMode effective_dns_egress */ 20:
                     message.effectiveDnsEgress = reader.int32();
+                    break;
+                case /* coreweave.sandbox.v1.CapacityType effective_capacity_type */ 22:
+                    message.effectiveCapacityType = reader.int32();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -4678,6 +4921,9 @@ class SandboxStatus$Type extends MessageType<SandboxStatus> {
         /* coreweave.sandbox.v1.DNSEgressMode effective_dns_egress = 20; */
         if (message.effectiveDnsEgress !== 0)
             writer.tag(20, WireType.Varint).int32(message.effectiveDnsEgress);
+        /* coreweave.sandbox.v1.CapacityType effective_capacity_type = 22; */
+        if (message.effectiveCapacityType !== 0)
+            writer.tag(22, WireType.Varint).int32(message.effectiveCapacityType);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -6974,7 +7220,11 @@ class ListSandboxesRequest$Type extends MessageType<ListSandboxesRequest> {
             { no: 5, name: "show_terminated", kind: "scalar", T: 8 /*ScalarType.BOOL*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
             { no: 6, name: "runner_ids", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
             { no: 7, name: "volume_ids", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
-            { no: 8, name: "sort_direction", kind: "enum", T: () => ["coreweave.sandbox.v1.SortDirection", SortDirection, "SORT_DIRECTION_"], options: { "google.api.field_behavior": ["OPTIONAL"] } }
+            { no: 8, name: "sort_direction", kind: "enum", T: () => ["coreweave.sandbox.v1.SortDirection", SortDirection, "SORT_DIRECTION_"], options: { "google.api.field_behavior": ["OPTIONAL"] } },
+            { no: 9, name: "filter", kind: "scalar", opt: true, T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
+            { no: 10, name: "order_by", kind: "scalar", opt: true, T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
+            { no: 11, name: "created_after", kind: "message", T: () => Timestamp, options: { "google.api.field_behavior": ["OPTIONAL"] } },
+            { no: 12, name: "created_before", kind: "message", T: () => Timestamp, options: { "google.api.field_behavior": ["OPTIONAL"] } }
         ]);
     }
     create(value?: PartialMessage<ListSandboxesRequest>): ListSandboxesRequest {
@@ -7002,23 +7252,35 @@ class ListSandboxesRequest$Type extends MessageType<ListSandboxesRequest> {
                 case /* string page_token */ 2:
                     message.pageToken = reader.string();
                     break;
-                case /* repeated string tags */ 3:
+                case /* repeated string tags = 3 [deprecated = true] */ 3:
                     message.tags.push(reader.string());
                     break;
-                case /* coreweave.sandbox.v1.State state */ 4:
+                case /* coreweave.sandbox.v1.State state = 4 [deprecated = true] */ 4:
                     message.state = reader.int32();
                     break;
                 case /* bool show_terminated */ 5:
                     message.showTerminated = reader.bool();
                     break;
-                case /* repeated string runner_ids */ 6:
+                case /* repeated string runner_ids = 6 [deprecated = true] */ 6:
                     message.runnerIds.push(reader.string());
                     break;
-                case /* repeated string volume_ids */ 7:
+                case /* repeated string volume_ids = 7 [deprecated = true] */ 7:
                     message.volumeIds.push(reader.string());
                     break;
                 case /* coreweave.sandbox.v1.SortDirection sort_direction */ 8:
                     message.sortDirection = reader.int32();
+                    break;
+                case /* optional string filter */ 9:
+                    message.filter = reader.string();
+                    break;
+                case /* optional string order_by */ 10:
+                    message.orderBy = reader.string();
+                    break;
+                case /* google.protobuf.Timestamp created_after */ 11:
+                    message.createdAfter = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.createdAfter);
+                    break;
+                case /* google.protobuf.Timestamp created_before */ 12:
+                    message.createdBefore = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.createdBefore);
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -7038,24 +7300,36 @@ class ListSandboxesRequest$Type extends MessageType<ListSandboxesRequest> {
         /* string page_token = 2; */
         if (message.pageToken !== "")
             writer.tag(2, WireType.LengthDelimited).string(message.pageToken);
-        /* repeated string tags = 3; */
+        /* repeated string tags = 3 [deprecated = true]; */
         for (let i = 0; i < message.tags.length; i++)
             writer.tag(3, WireType.LengthDelimited).string(message.tags[i]);
-        /* coreweave.sandbox.v1.State state = 4; */
+        /* coreweave.sandbox.v1.State state = 4 [deprecated = true]; */
         if (message.state !== 0)
             writer.tag(4, WireType.Varint).int32(message.state);
         /* bool show_terminated = 5; */
         if (message.showTerminated !== false)
             writer.tag(5, WireType.Varint).bool(message.showTerminated);
-        /* repeated string runner_ids = 6; */
+        /* repeated string runner_ids = 6 [deprecated = true]; */
         for (let i = 0; i < message.runnerIds.length; i++)
             writer.tag(6, WireType.LengthDelimited).string(message.runnerIds[i]);
-        /* repeated string volume_ids = 7; */
+        /* repeated string volume_ids = 7 [deprecated = true]; */
         for (let i = 0; i < message.volumeIds.length; i++)
             writer.tag(7, WireType.LengthDelimited).string(message.volumeIds[i]);
         /* coreweave.sandbox.v1.SortDirection sort_direction = 8; */
         if (message.sortDirection !== 0)
             writer.tag(8, WireType.Varint).int32(message.sortDirection);
+        /* optional string filter = 9; */
+        if (message.filter !== undefined)
+            writer.tag(9, WireType.LengthDelimited).string(message.filter);
+        /* optional string order_by = 10; */
+        if (message.orderBy !== undefined)
+            writer.tag(10, WireType.LengthDelimited).string(message.orderBy);
+        /* google.protobuf.Timestamp created_after = 11; */
+        if (message.createdAfter)
+            Timestamp.internalBinaryWrite(message.createdAfter, writer.tag(11, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp created_before = 12; */
+        if (message.createdBefore)
+            Timestamp.internalBinaryWrite(message.createdBefore, writer.tag(12, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -7129,7 +7403,8 @@ class DeleteSandboxRequest$Type extends MessageType<DeleteSandboxRequest> {
             { no: 2, name: "grace_period_seconds", kind: "scalar", T: 5 /*ScalarType.INT32*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
             { no: 3, name: "snapshot_volumes", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
             { no: 4, name: "request_id", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
-            { no: 5, name: "allow_missing", kind: "scalar", T: 8 /*ScalarType.BOOL*/, options: { "google.api.field_behavior": ["OPTIONAL"] } }
+            { no: 5, name: "allow_missing", kind: "scalar", T: 8 /*ScalarType.BOOL*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
+            { no: 6, name: "snapshot_scope", kind: "enum", T: () => ["coreweave.sandbox.v1.ResourceScope", ResourceScope, "RESOURCE_SCOPE_"], options: { "google.api.field_behavior": ["OPTIONAL"] } }
         ]);
     }
     create(value?: PartialMessage<DeleteSandboxRequest>): DeleteSandboxRequest {
@@ -7139,6 +7414,7 @@ class DeleteSandboxRequest$Type extends MessageType<DeleteSandboxRequest> {
         message.snapshotVolumes = [];
         message.requestId = "";
         message.allowMissing = false;
+        message.snapshotScope = 0;
         if (value !== undefined)
             reflectionMergePartial<DeleteSandboxRequest>(this, message, value);
         return message;
@@ -7162,6 +7438,9 @@ class DeleteSandboxRequest$Type extends MessageType<DeleteSandboxRequest> {
                     break;
                 case /* bool allow_missing */ 5:
                     message.allowMissing = reader.bool();
+                    break;
+                case /* coreweave.sandbox.v1.ResourceScope snapshot_scope */ 6:
+                    message.snapshotScope = reader.int32();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -7190,6 +7469,9 @@ class DeleteSandboxRequest$Type extends MessageType<DeleteSandboxRequest> {
         /* bool allow_missing = 5; */
         if (message.allowMissing !== false)
             writer.tag(5, WireType.Varint).bool(message.allowMissing);
+        /* coreweave.sandbox.v1.ResourceScope snapshot_scope = 6; */
+        if (message.snapshotScope !== 0)
+            writer.tag(6, WireType.Varint).int32(message.snapshotScope);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -8969,7 +9251,9 @@ class FileSystemSnapshot$Type extends MessageType<FileSystemSnapshot> {
             { no: 9, name: "source_volume_name", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OUTPUT_ONLY"] } },
             { no: 10, name: "object_bucket", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OUTPUT_ONLY"] } },
             { no: 11, name: "updated_at", kind: "message", T: () => Timestamp, options: { "google.api.field_behavior": ["OUTPUT_ONLY"] } },
-            { no: 12, name: "request_id", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OUTPUT_ONLY"] } }
+            { no: 12, name: "request_id", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OUTPUT_ONLY"] } },
+            { no: 13, name: "scope", kind: "enum", T: () => ["coreweave.sandbox.v1.ResourceScope", ResourceScope, "RESOURCE_SCOPE_"], options: { "google.api.field_behavior": ["OUTPUT_ONLY"] } },
+            { no: 14, name: "create_user_id", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OUTPUT_ONLY"] } }
         ]);
     }
     create(value?: PartialMessage<FileSystemSnapshot>): FileSystemSnapshot {
@@ -8983,6 +9267,8 @@ class FileSystemSnapshot$Type extends MessageType<FileSystemSnapshot> {
         message.sourceVolumeName = "";
         message.objectBucket = "";
         message.requestId = "";
+        message.scope = 0;
+        message.createUserId = "";
         if (value !== undefined)
             reflectionMergePartial<FileSystemSnapshot>(this, message, value);
         return message;
@@ -9027,6 +9313,12 @@ class FileSystemSnapshot$Type extends MessageType<FileSystemSnapshot> {
                     break;
                 case /* string request_id */ 12:
                     message.requestId = reader.string();
+                    break;
+                case /* coreweave.sandbox.v1.ResourceScope scope */ 13:
+                    message.scope = reader.int32();
+                    break;
+                case /* string create_user_id */ 14:
+                    message.createUserId = reader.string();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -9076,6 +9368,12 @@ class FileSystemSnapshot$Type extends MessageType<FileSystemSnapshot> {
         /* string request_id = 12; */
         if (message.requestId !== "")
             writer.tag(12, WireType.LengthDelimited).string(message.requestId);
+        /* coreweave.sandbox.v1.ResourceScope scope = 13; */
+        if (message.scope !== 0)
+            writer.tag(13, WireType.Varint).int32(message.scope);
+        /* string create_user_id = 14; */
+        if (message.createUserId !== "")
+            writer.tag(14, WireType.LengthDelimited).string(message.createUserId);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -9092,7 +9390,8 @@ class CreateFileSystemSnapshotRequest$Type extends MessageType<CreateFileSystemS
         super("coreweave.sandbox.v1.CreateFileSystemSnapshotRequest", [
             { no: 1, name: "sandbox_id", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["REQUIRED"] } },
             { no: 2, name: "request_id", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
-            { no: 3, name: "scratch_volume_name", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } }
+            { no: 3, name: "scratch_volume_name", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
+            { no: 4, name: "scope", kind: "enum", T: () => ["coreweave.sandbox.v1.ResourceScope", ResourceScope, "RESOURCE_SCOPE_"], options: { "google.api.field_behavior": ["OPTIONAL"] } }
         ]);
     }
     create(value?: PartialMessage<CreateFileSystemSnapshotRequest>): CreateFileSystemSnapshotRequest {
@@ -9100,6 +9399,7 @@ class CreateFileSystemSnapshotRequest$Type extends MessageType<CreateFileSystemS
         message.sandboxId = "";
         message.requestId = "";
         message.scratchVolumeName = "";
+        message.scope = 0;
         if (value !== undefined)
             reflectionMergePartial<CreateFileSystemSnapshotRequest>(this, message, value);
         return message;
@@ -9117,6 +9417,9 @@ class CreateFileSystemSnapshotRequest$Type extends MessageType<CreateFileSystemS
                     break;
                 case /* string scratch_volume_name */ 3:
                     message.scratchVolumeName = reader.string();
+                    break;
+                case /* coreweave.sandbox.v1.ResourceScope scope */ 4:
+                    message.scope = reader.int32();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -9139,6 +9442,9 @@ class CreateFileSystemSnapshotRequest$Type extends MessageType<CreateFileSystemS
         /* string scratch_volume_name = 3; */
         if (message.scratchVolumeName !== "")
             writer.tag(3, WireType.LengthDelimited).string(message.scratchVolumeName);
+        /* coreweave.sandbox.v1.ResourceScope scope = 4; */
+        if (message.scope !== 0)
+            writer.tag(4, WireType.Varint).int32(message.scope);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -9202,7 +9508,8 @@ class ListFileSystemSnapshotsRequest$Type extends MessageType<ListFileSystemSnap
         super("coreweave.sandbox.v1.ListFileSystemSnapshotsRequest", [
             { no: 1, name: "page_size", kind: "scalar", T: 5 /*ScalarType.INT32*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
             { no: 2, name: "page_token", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
-            { no: 3, name: "source_sandbox_id", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } }
+            { no: 3, name: "source_sandbox_id", kind: "scalar", T: 9 /*ScalarType.STRING*/, options: { "google.api.field_behavior": ["OPTIONAL"] } },
+            { no: 4, name: "scope", kind: "enum", T: () => ["coreweave.sandbox.v1.ResourceScope", ResourceScope, "RESOURCE_SCOPE_"], options: { "google.api.field_behavior": ["OPTIONAL"] } }
         ]);
     }
     create(value?: PartialMessage<ListFileSystemSnapshotsRequest>): ListFileSystemSnapshotsRequest {
@@ -9210,6 +9517,7 @@ class ListFileSystemSnapshotsRequest$Type extends MessageType<ListFileSystemSnap
         message.pageSize = 0;
         message.pageToken = "";
         message.sourceSandboxId = "";
+        message.scope = 0;
         if (value !== undefined)
             reflectionMergePartial<ListFileSystemSnapshotsRequest>(this, message, value);
         return message;
@@ -9227,6 +9535,9 @@ class ListFileSystemSnapshotsRequest$Type extends MessageType<ListFileSystemSnap
                     break;
                 case /* string source_sandbox_id */ 3:
                     message.sourceSandboxId = reader.string();
+                    break;
+                case /* coreweave.sandbox.v1.ResourceScope scope */ 4:
+                    message.scope = reader.int32();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -9249,6 +9560,9 @@ class ListFileSystemSnapshotsRequest$Type extends MessageType<ListFileSystemSnap
         /* string source_sandbox_id = 3; */
         if (message.sourceSandboxId !== "")
             writer.tag(3, WireType.LengthDelimited).string(message.sourceSandboxId);
+        /* coreweave.sandbox.v1.ResourceScope scope = 4; */
+        if (message.scope !== 0)
+            writer.tag(4, WireType.Varint).int32(message.scope);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);

@@ -729,11 +729,11 @@ const source = await client.create({
 });
 
 await source.exec(["sh", "-c", "echo hello > /workspace/data.txt"]);
-const { snapshotId, sizeBytes, state, objectBucket } = await source.snapshot();
+const { snapshotId, sizeBytes, state, objectBucket } = await source.snapshot({ scope: "user" });
 await source.delete({ missingOk: true });
 
 const inspected = await client.getSnapshot(snapshotId);
-const listed = await client.listSnapshots({ sourceSandboxId: source.sandboxId });
+const listed = await client.listSnapshots({ sourceSandboxId: source.sandboxId, scope: "user" });
 
 const restored = await client.create({
   fileSystemSnapshot: {
@@ -743,11 +743,29 @@ const restored = await client.create({
 });
 
 const result = await restored.exec(["cat", "/workspace/data.txt"]);
-console.log(result.stdout, sizeBytes, state, objectBucket, listed.length, inspected.state);
+console.log(
+  result.stdout,
+  sizeBytes,
+  state,
+  objectBucket,
+  listed.length,
+  inspected.scope,
+  inspected.createUserId,
+);
 
 await restored.delete({ missingOk: true });
 await client.deleteSnapshot(snapshotId, { missingOk: true });
 ```
+
+Snapshots are shared with the tenant organization by default (`"tenant_org"`).
+The sandbox owner can choose `"user"` to restrict restore to their identity.
+New snapshots of a restored sandbox use the organization default unless you
+choose `"user"` again. Keep the same scope when retrying a request ID.
+
+Organization administrators can inspect and delete user snapshots for quota
+management. Anyone using the same credentials shares the same identity. If you
+provide your own storage bucket, apply the required bucket policy to protect
+the archives.
 
 `snapshot()` waits until READY or FAILED and returns the READY Get record
 (`state`, `trigger`, optional `objectBucket` / timestamps), not only the ID.
@@ -755,9 +773,10 @@ Python `snapshot()` returns the ID; call `get_snapshot` there for the record.
 The public default wait is 600s (plus 5s internal observation slack). Pass
 `timeoutMs` to override the archive budget. Snapshots are not deleted when the
 sandbox stops; call `deleteSnapshot`. Inspect without waiting with
-`client.getSnapshot(snapshotId)` and `client.listSnapshots({ sourceSandboxId, state })`.
-`listSnapshots` collects every page. The server filters by `sourceSandboxId`;
-`state` is filtered client-side.
+`client.getSnapshot(snapshotId)` and `client.listSnapshots({ sourceSandboxId, scope, state })`.
+Each record includes `scope` and `createUserId` when reported by the server.
+`listSnapshots` collects every page. The server filters by `sourceSandboxId` and
+`scope`. Omit `scope` to include all visible snapshots. The SDK filters `state` locally.
 
 Snapshot creation retries transient failures for 30 seconds by default. Set
 `retryBudgetMs` to extend this budget for first-use storage provisioning, or `0`
@@ -841,10 +860,12 @@ the sandbox to stop, and the handle keeps the ID in `fileSystemSnapshotId`.
 ```ts
 import { randomUUID } from "node:crypto";
 
-await sandbox.stop({ snapshotOnStop: true, requestId: randomUUID() });
+await sandbox.stop({ snapshotOnStop: true, snapshotScope: "user", requestId: randomUUID() });
 console.log(sandbox.fileSystemSnapshotId);
 ```
 
+- `snapshotScope` applies to all scratch volumes and requires `snapshotOnStop: true`.
+  Snapshot stops on the same handle must agree on visibility.
 - `waitForSnapshot: false` skips the snapshot wait; check it with
   `client.getSnapshot(sandbox.fileSystemSnapshotId)`. A FAILED snapshot throws
   unless you skip the wait.

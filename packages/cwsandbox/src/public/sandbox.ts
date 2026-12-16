@@ -231,11 +231,18 @@ export interface BuildLogs {
   text(options?: RequestOptions): Promise<string>;
 }
 
-/** Org-scoped file-system snapshot record from Get/List, and from `snapshot()` once READY. */
+/** Visibility within a tenant organization. Only the creator can restore a user snapshot. */
+export type ResourceScope = "tenant_org" | "user";
+
+/** File-system snapshot record from Get/List, and from `snapshot()` once READY. */
 export interface FileSystemSnapshotResult {
   readonly snapshotId: string;
   readonly state: FileSystemSnapshotState;
   readonly trigger: FileSystemSnapshotTrigger;
+  /** Immutable visibility, omitted if the server did not report a known scope. */
+  readonly scope?: ResourceScope;
+  /** Identity that created the snapshot, when reported by the server. */
+  readonly createUserId?: string;
   /** Archive size when Get reports a safe integer; omitted otherwise. */
   readonly sizeBytes?: number;
   readonly stateReason?: string;
@@ -249,6 +256,8 @@ export interface FileSystemSnapshotResult {
 }
 
 export interface ListSnapshotsOptions extends RequestOptions {
+  /** Server-side filter on every page. Omit to include all visible scopes. */
+  readonly scope?: ResourceScope;
   /** Sent on every List page so the server filters by source sandbox. */
   readonly sourceSandboxId?: string;
   /** Client-side filter after a full collect (Python `status`). */
@@ -269,6 +278,11 @@ export interface CreateRetryOptions {
 }
 
 export interface SnapshotOptions extends RequestOptions {
+  /**
+   * Defaults to "tenant_org", including after restoring a private snapshot.
+   * Only the sandbox owner can choose "user". Keep the same scope on retries.
+   */
+  readonly scope?: ResourceScope;
   /** Transient snapshot-create retry budget. Default 30,000ms; zero disables retries. */
   readonly retryBudgetMs?: Milliseconds;
   /** Reuse this key when reattempting the same snapshot after an ambiguous failure. */
@@ -592,6 +606,11 @@ export interface StopOptions extends RequestOptions {
    * `stop()` on this handle is in flight or was accepted. Defaults to `false`.
    */
   readonly snapshotOnStop?: boolean;
+  /**
+   * Visibility for every snapshot taken at shutdown. Requires `snapshotOnStop: true`.
+   * Defaults to "tenant_org" even after restore. Only the sandbox owner can choose "user".
+   */
+  readonly snapshotScope?: ResourceScope;
   /**
    * With `snapshotOnStop`, wait for the snapshot to be ready (up to 600s)
    * before waiting for the sandbox to stop; a failed snapshot throws.

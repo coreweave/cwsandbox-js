@@ -198,6 +198,7 @@ export type {
   ScratchVolumeOptions,
   FileSystemSnapshotState,
   FileSystemSnapshotTrigger,
+  ResourceScope,
   FromIdOptions,
   ListSnapshotsOptions,
   GetSandboxResult,

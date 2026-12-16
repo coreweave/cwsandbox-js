@@ -34,11 +34,60 @@ function fakeClock(): {
 }
 
 describe("sandbox.snapshot", () => {
+  it("preserves getter-backed visibility and request identity", async () => {
+    class PrivateCapture {
+      get scope() {
+        return "user" as const;
+      }
+      get requestId() {
+        return "private-1";
+      }
+    }
+    const transport: SandboxTransport = {
+      ...createFakeTransport(["running"]),
+      async createFileSystemSnapshot(request) {
+        expect(request).toMatchObject({ scope: "user", requestId: "private-1" });
+        return createFakeSnapshot("snap-1");
+      },
+    };
+    const sandbox = await createClient(transport).run(["echo"], { waitUntilRunning: false });
+    await expect(sandbox.snapshot(new PrivateCapture())).resolves.toMatchObject({
+      snapshotId: "snap-1",
+    });
+  });
+
+  it("reads a computed private scope once before dispatch", async () => {
+    let reads = 0;
+    const defaults = new Proxy(
+      { timeoutMs: 5000 },
+      {
+        get(target, key) {
+          if (key !== "scope") {
+            return Reflect.get(target, key);
+          }
+          reads += 1;
+          return "user";
+        },
+      },
+    );
+    const transport: SandboxTransport = {
+      ...createFakeTransport(["running"]),
+      async createFileSystemSnapshot(request) {
+        expect(request.scope).toBe("user");
+        return createFakeSnapshot("snap-1");
+      },
+    };
+    const sandbox = await createClient(transport).run(["echo"], { waitUntilRunning: false });
+    await sandbox.snapshot(defaults);
+    expect(reads).toBe(1);
+  });
+
   it("creates a snapshot, polls until READY, and returns sizeBytes", async () => {
     const states: FileSystemSnapshotResult["state"][] = ["creating", "ready"];
     const transport: SandboxTransport = {
       ...createFakeTransport(["running"]),
       async createFileSystemSnapshot(request) {
+        expect(request.scope).toBeUndefined();
         expect(request.sandboxId).toBe("sandbox-for-echo");
         expect(request.requestId).toMatch(
           /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
@@ -291,6 +340,10 @@ describe("sandbox.snapshot", () => {
   it("rejects invalid snapshot request options", async () => {
     const sandbox = await createClient().run(["echo", "hello"], { waitUntilRunning: false });
 
+    await expect(sandbox.snapshot({ snapshotScope: "user" } as never)).rejects.toThrow(/Use scope/);
+    await expect(sandbox.snapshot({ scope: "users" as never })).rejects.toThrow(
+      CWSandboxValidationError,
+    );
     await expect(sandbox.snapshot({ timeoutMs: Number.NaN })).rejects.toThrow(
       CWSandboxValidationError,
     );
@@ -324,6 +377,7 @@ describe("snapshot retry options", () => {
     const transport: SandboxTransport = {
       ...createFakeTransport(["running"]),
       async createFileSystemSnapshot(request) {
+        expect(request.scope).toBe("user");
         requests.push(request.requestId);
         if (clock.now() < 40_000) {
           throw new CWSandboxUnavailableError("provisioning", { retryDelayMs: 10_000 });
@@ -336,6 +390,7 @@ describe("snapshot retry options", () => {
       {
         ...clock,
         retryBudgetMs: 60_000,
+        scope: "user",
         requestId: "snapshot-request",
       },
     );

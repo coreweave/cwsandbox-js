@@ -77,6 +77,7 @@ import {
   type PurgeOptions,
   type PurgeResult,
   type RequestOptions,
+  type ResourceScope,
   type ResourceRequestsAndLimits,
   type RunnerInfo,
   type RunnerResources,
@@ -867,6 +868,18 @@ test("public API types", async () => {
   >();
   expectTypeOf(client.listSnapshots({ sourceSandboxId: "sbx-1", state: "ready" })).toEqualTypeOf<
     Promise<readonly FileSystemSnapshotResult[]>
+  >();
+  expectTypeOf<ResourceScope>().toEqualTypeOf<"user" | "tenant_org">();
+  expectTypeOf<FileSystemSnapshotResult["scope"]>().toEqualTypeOf<ResourceScope | undefined>();
+  expectTypeOf<FileSystemSnapshotResult["createUserId"]>().toEqualTypeOf<string | undefined>();
+  expectTypeOf(sandbox.snapshot({ scope: "user" })).toEqualTypeOf<
+    Promise<FileSystemSnapshotResult>
+  >();
+  expectTypeOf(client.listSnapshots({ scope: "tenant_org" })).toEqualTypeOf<
+    Promise<readonly FileSystemSnapshotResult[]>
+  >();
+  expectTypeOf(sandbox.stop({ snapshotOnStop: true, snapshotScope: "user" })).toEqualTypeOf<
+    Promise<void>
   >();
   expectTypeOf(sandbox.snapshot()).toEqualTypeOf<Promise<FileSystemSnapshotResult>>();
   expectTypeOf(sandbox.snapshot({ timeoutMs: 1_000 })).toEqualTypeOf<

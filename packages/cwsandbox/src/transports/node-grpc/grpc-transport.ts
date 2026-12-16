@@ -102,6 +102,7 @@ import {
   toProtoCreateNetworkConfigRequest,
   toProtoCreateRequest,
   toProtoDeleteRequest,
+  toProtoResourceScope,
   toProtoExecRequest,
   toProtoListAvailableRunnersRequest,
   toProtoListSandboxesRequest,
@@ -322,6 +323,7 @@ export class GrpcSandboxTransport implements SandboxTransport {
       () =>
         this.client.createFileSystemSnapshot(
           ProtoCreateFileSystemSnapshotRequest.create({
+            scope: toProtoResourceScope(request.scope),
             requestId: request.requestId,
             sandboxId: request.sandboxId,
             ...(request.scratchVolumeName === undefined || request.scratchVolumeName === ""
@@ -362,6 +364,7 @@ export class GrpcSandboxTransport implements SandboxTransport {
       () =>
         this.client.listFileSystemSnapshots(
           ProtoListFileSystemSnapshotsRequest.create({
+            scope: toProtoResourceScope(request.scope),
             ...(request.pageToken === undefined ? {} : { pageToken: request.pageToken }),
             ...(request.sourceSandboxId === undefined
               ? {}

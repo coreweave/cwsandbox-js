@@ -45,6 +45,7 @@ import type {
   FileSystemSnapshotResult,
   FileSystemSnapshotState,
   FileSystemSnapshotTrigger,
+  ResourceScope,
   GetSandboxResult,
   ImagePullCredentials as SdkImagePullCredentials,
   ListSandboxesOptions,
@@ -95,6 +96,7 @@ import {
   NetworkConfig as ProtoNetworkConfig,
   UpdateNetworkConfigRequest as ProtoUpdateNetworkConfigRequest,
 } from "./generated/coreweave/sandbox/v1/network_config.js";
+import { ResourceScope as ProtoResourceScope } from "./generated/coreweave/sandbox/v1/resource_scope.js";
 import {
   Container,
   Control,
@@ -883,17 +885,32 @@ export function toProtoListSandboxesRequest(
   });
 }
 
+export function toProtoResourceScope(scope: ResourceScope | undefined): ProtoResourceScope {
+  switch (scope) {
+    case undefined:
+      return ProtoResourceScope.UNSPECIFIED;
+    case "tenant_org":
+      return ProtoResourceScope.TENANT_ORG;
+    case "user":
+      return ProtoResourceScope.USER;
+    default:
+      throw new CWSandboxValidationError("Unknown resource scope.");
+  }
+}
+
 export function toProtoDeleteRequest(request: {
   readonly allowMissing?: boolean;
   readonly gracefulShutdownSeconds?: number;
   readonly requestId?: string;
   readonly sandboxId: string;
   readonly snapshotVolumes?: readonly string[];
+  readonly snapshotScope?: ResourceScope;
 }): ReturnType<typeof DeleteSandboxRequest.create> {
   return DeleteSandboxRequest.create({
     allowMissing: request.allowMissing === true,
     gracePeriodSeconds: request.gracefulShutdownSeconds ?? 0,
     sandboxId: request.sandboxId,
+    snapshotScope: toProtoResourceScope(request.snapshotScope),
     ...(request.snapshotVolumes === undefined
       ? {}
       : { snapshotVolumes: [...request.snapshotVolumes] }),
@@ -1619,9 +1636,21 @@ export function toSdkBuildLogs(response: ProtoGetSandboxBuildLogsResponse): GetB
   return { url: response.url, ...(expireTime === undefined ? {} : { expireTime }) };
 }
 
+function toSdkResourceScope(scope: ProtoResourceScope): ResourceScope | undefined {
+  switch (scope) {
+    case ProtoResourceScope.USER:
+      return "user";
+    case ProtoResourceScope.TENANT_ORG:
+      return "tenant_org";
+    default:
+      return undefined;
+  }
+}
+
 export function toSdkFileSystemSnapshot(
   snapshot: ProtoFileSystemSnapshot,
 ): FileSystemSnapshotResult {
+  const scope = toSdkResourceScope(snapshot.scope);
   const sizeBytes = parseSizeBytes(snapshot.sizeBytes);
   const createdAt = toDate(snapshot.createTime);
   const updatedAt = toDate(snapshot.updatedAt);
@@ -1630,6 +1659,8 @@ export function toSdkFileSystemSnapshot(
     snapshotId: snapshot.fileSystemSnapshotId,
     state: toSdkSnapshotState(snapshot.state),
     trigger: toSdkSnapshotTrigger(snapshot.trigger),
+    ...(scope === undefined ? {} : { scope }),
+    ...(snapshot.createUserId === "" ? {} : { createUserId: snapshot.createUserId }),
     ...(snapshot.stateReason === "" ? {} : { stateReason: snapshot.stateReason }),
     ...(sizeBytes === undefined ? {} : { sizeBytes }),
     ...(snapshot.objectBucket === "" ? {} : { objectBucket: snapshot.objectBucket }),

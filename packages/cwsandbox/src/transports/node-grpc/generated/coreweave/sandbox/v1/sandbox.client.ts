@@ -269,13 +269,12 @@ export interface ISandboxServiceClient {
      *
      * From the moment the call returns, ListSandboxLogs refuses the sandbox
      * with CWSANDBOX_LOGS_DELETED; a page already being served may still
-     * complete. Under normal load, while the service is healthy, the lines are
-     * removed from log storage within 24 hours of the request; the storage's
-     * object store and backups follow on the managed storage service's own
-     * schedule. The delete covers the stored history this API serves, not
-     * copies in node-local files or in CoreWeave's internal operational
-     * logging. DeleteSandbox stops a sandbox and leaves its stored logs
-     * readable; it does not delete them.
+     * complete. The lines are then removed from log storage asynchronously;
+     * the storage's object store and backups follow on the managed storage
+     * service's own schedule. The delete covers the stored history this API
+     * serves, not copies in node-local files or in CoreWeave's internal
+     * operational logging. DeleteSandbox stops a sandbox and leaves its stored
+     * logs readable; it does not delete them.
      *
      * The call is idempotent: repeating it returns the first call's
      * deleted_at. It also succeeds for an ended sandbox whose logs were never
@@ -609,13 +608,12 @@ export class SandboxServiceClient implements ISandboxServiceClient, ServiceInfo 
      *
      * From the moment the call returns, ListSandboxLogs refuses the sandbox
      * with CWSANDBOX_LOGS_DELETED; a page already being served may still
-     * complete. Under normal load, while the service is healthy, the lines are
-     * removed from log storage within 24 hours of the request; the storage's
-     * object store and backups follow on the managed storage service's own
-     * schedule. The delete covers the stored history this API serves, not
-     * copies in node-local files or in CoreWeave's internal operational
-     * logging. DeleteSandbox stops a sandbox and leaves its stored logs
-     * readable; it does not delete them.
+     * complete. The lines are then removed from log storage asynchronously;
+     * the storage's object store and backups follow on the managed storage
+     * service's own schedule. The delete covers the stored history this API
+     * serves, not copies in node-local files or in CoreWeave's internal
+     * operational logging. DeleteSandbox stops a sandbox and leaves its stored
+     * logs readable; it does not delete them.
      *
      * The call is idempotent: repeating it returns the first call's
      * deleted_at. It also succeeds for an ended sandbox whose logs were never

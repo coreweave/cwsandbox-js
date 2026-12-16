@@ -21,6 +21,7 @@ import type {
   EnvironmentVariables,
   FileSystemSnapshotOptions,
   FileSystemSnapshotResult,
+  ResourceScope,
   GetSandboxResult,
   ImagePullCredentials,
   PlacementMode,
@@ -37,6 +38,7 @@ import type { Secrets } from "../public/secrets.js";
 import type { VolumeResult, VolumeSource, VolumeState } from "../public/volume.js";
 
 export interface ListFileSystemSnapshotsRequest extends RequestOptions {
+  readonly scope?: ResourceScope;
   readonly pageToken?: string;
   readonly sourceSandboxId?: string;
 }
@@ -165,6 +167,7 @@ export interface DeleteSandboxRequest extends RequestOptions {
 }
 
 export interface CreateFileSystemSnapshotRequest extends RequestOptions {
+  readonly scope?: ResourceScope;
   readonly requestId: string;
   readonly sandboxId: SandboxId;
   /** Omitted when the sandbox has 0 or 1 scratch; required by Gateway when it has more. */

@@ -49,7 +49,11 @@ describeWithCredentials("live snapshot-on-stop smoke", { sequential: true }, () 
             logProcessResult("seed scratch mount", write);
             expect(write.exitCode).toBe(0);
 
-            await source.stop({ requestId: randomUUID(), snapshotOnStop: true });
+            await source.stop({
+              requestId: randomUUID(),
+              snapshotOnStop: true,
+              snapshotScope: "user",
+            });
             snapshotId = source.fileSystemSnapshotId;
             console.log("snapshot on stop", { snapshotId, status: source.status });
             expect(snapshotId).toMatch(/\S/);
@@ -60,6 +64,7 @@ describeWithCredentials("live snapshot-on-stop smoke", { sequential: true }, () 
               sourceSandboxId: source.sandboxId,
               state: "ready",
               trigger: "on_delete",
+              scope: "user",
             });
           },
         );

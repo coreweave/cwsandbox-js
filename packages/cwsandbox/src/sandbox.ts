@@ -51,6 +51,7 @@ import type {
   DeleteOptions,
   FileSystemSnapshotResult,
   GetSandboxResult,
+  ResourceScope,
   Sandbox as PublicSandbox,
   SandboxContainerStatus,
   SandboxControl,
@@ -126,9 +127,10 @@ export class Sandbox implements PublicSandbox {
   private readonly retainedEndpointShareToken: string | undefined;
   private readonly runtime: SandboxRuntime;
   private statusUpdatedAtMs: number | undefined;
-  private stopPromise: Promise<void> | undefined;
-  /** Whether `stopPromise` is a snapshot stop, which snapshot waiters may join. */
-  private stopSnapshotRequested = false;
+  /** Only snapshot callers requesting the same visibility can join a shared stop. */
+  private sharedStop:
+    | { readonly promise: Promise<void>; readonly scope: ResourceScope | undefined }
+    | undefined;
   private snapshotOnStopId: string | undefined;
   // Cleared once startup is over or a stop begins, so later waits keep the
   // normal backoff (Python parity). A wait already in flight keeps its own
@@ -332,43 +334,91 @@ export class Sandbox implements PublicSandbox {
   }
 
   public async snapshot(options: SnapshotOptions = {}): Promise<FileSystemSnapshotResult> {
+    // Read public fields by name. Object spread drops prototype getters.
+    const {
+      scope,
+      snapshotScope,
+      requestId,
+      retryBudgetMs,
+      signal,
+      timeoutMs,
+      initialIntervalMs,
+      now,
+      random,
+      sleep,
+    } = options as CaptureFileSystemSnapshotOptions & { readonly snapshotScope?: unknown };
     return captureFileSystemSnapshot(
       this.runtime,
-      { ...(options as CaptureFileSystemSnapshotOptions), ...this.startupPollOptions() },
+      {
+        ...this.startupPollOptions(),
+        ...(scope === undefined ? {} : { scope }),
+        ...(snapshotScope === undefined ? {} : { snapshotScope }),
+        ...(requestId === undefined ? {} : { requestId }),
+        ...(retryBudgetMs === undefined ? {} : { retryBudgetMs }),
+        ...(signal === undefined ? {} : { signal }),
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
+        ...(initialIntervalMs === undefined ? {} : { initialIntervalMs }),
+        ...(now === undefined ? {} : { now }),
+        ...(random === undefined ? {} : { random }),
+        ...(sleep === undefined ? {} : { sleep }),
+      },
       (metadata) => {
         this.updateMetadata(metadata);
       },
     );
   }
 
-  public async stop(options: StopOptions = {}): Promise<void> {
+  public async stop(input: StopOptions = {}): Promise<void> {
+    // Resolve getters before joining a stop. Validation and dispatch must see
+    // the same values even if the caller changes the input during the first RPC.
+    const {
+      snapshotOnStop: requested,
+      snapshotScope,
+      scope: misplacedScope,
+      requestId,
+      waitForSnapshot,
+      missingOk,
+      gracefulShutdownSeconds,
+      timeoutMs,
+      signal,
+    } = input as StopOptions & { readonly scope?: unknown };
+    const options: StopOptions = {
+      ...(requested === undefined ? {} : { snapshotOnStop: requested }),
+      ...(misplacedScope === undefined ? {} : { scope: misplacedScope }),
+      ...(snapshotScope === undefined ? {} : { snapshotScope }),
+      ...(requestId === undefined ? {} : { requestId }),
+      ...(waitForSnapshot === undefined ? {} : { waitForSnapshot }),
+      ...(missingOk === undefined ? {} : { missingOk }),
+      ...(gracefulShutdownSeconds === undefined ? {} : { gracefulShutdownSeconds }),
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      ...(signal === undefined ? {} : { signal }),
+    };
     validateStopOptions(options);
     const snapshotOnStop = options.snapshotOnStop === true;
-    if (snapshotOnStop) {
-      this.rejectUnsatisfiableSnapshotOnStop();
+    const scope = snapshotOnStop ? (options.snapshotScope ?? "tenant_org") : undefined;
+    if (scope !== undefined) {
+      this.rejectUnsatisfiableSnapshotOnStop(scope);
     }
     this.startupPollStartedAt = undefined;
 
-    if (this.stopPromise === undefined) {
+    if (this.sharedStop === undefined) {
       // First caller's lifecycle RPC options win; missingOk is applied per waiter below.
-      this.stopSnapshotRequested = snapshotOnStop;
       const attempt: StopAttempt = { accepted: false };
-      const shared = this.runSharedStop(options, attempt);
-      this.stopPromise = shared;
+      const promise = this.runSharedStop(options, attempt);
+      this.sharedStop = { promise, scope };
       // A stop that fails before the server accepted it changed nothing, so
       // drop it: a later stop() on this handle sends a new request. Once
       // accepted, the outcome stays on the handle. Registered before any
       // waiter, so it runs before a waiter's own rejection handling.
-      shared.catch(() => {
-        if (!attempt.accepted && this.stopPromise === shared) {
-          this.stopPromise = undefined;
-          this.stopSnapshotRequested = false;
+      promise.catch(() => {
+        if (!attempt.accepted && this.sharedStop?.promise === promise) {
+          this.sharedStop = undefined;
         }
       });
     }
 
     try {
-      await awaitWithRequestOptions(this.stopPromise, options, {
+      await awaitWithRequestOptions(this.sharedStop.promise, options, {
         operation: STOP_OPERATION,
         sandboxId: this.sandboxId,
         timeoutMessage: `Timed out waiting for sandbox '${this.sandboxId}' to reach a terminal status.`,
@@ -389,12 +439,17 @@ export class Sandbox implements PublicSandbox {
    * only start a new stop or join a snapshot stop. Anything else would end
    * the sandbox without the snapshot the caller asked for.
    */
-  private rejectUnsatisfiableSnapshotOnStop(): void {
-    if (this.stopPromise !== undefined) {
-      if (this.stopSnapshotRequested) {
-        return;
+  private rejectUnsatisfiableSnapshotOnStop(scope: ResourceScope): void {
+    if (this.sharedStop !== undefined) {
+      if (this.sharedStop.scope === undefined) {
+        throw this.snapshotOnStopConflict("a plain stop() already started on this handle.");
       }
-      throw this.snapshotOnStopConflict("a plain stop() already started on this handle.");
+      if (this.sharedStop.scope !== scope) {
+        throw this.snapshotOnStopConflict(
+          "a stop with a different snapshot scope already started.",
+        );
+      }
+      return;
     }
     const status = this.metadata.status;
     if (status === "terminating") {
@@ -498,6 +553,7 @@ export class Sandbox implements PublicSandbox {
         sandboxId: this.sandboxId,
         gracefulShutdownSeconds,
         snapshotVolumes: scratchVolumeNames,
+        ...(options.snapshotScope === undefined ? {} : { snapshotScope: options.snapshotScope }),
         timeoutMs:
           DEFAULT_SNAPSHOT_TIMEOUT_MS +
           gracefulShutdownSeconds * 1000 +
