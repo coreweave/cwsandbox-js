@@ -17,6 +17,13 @@ SPDX-PackageName: cwsandbox
   To give a command EOF, run it through a shell and append `</dev/null`, for
   example `["/bin/sh", "-c", "my-tool </dev/null"]`.
 
+## [1.4.0](https://github.com/coreweave/cwsandbox-js/compare/v1.3.0...v1.4.0) (2026-12-16)
+
+
+### Features
+
+* **cwsandbox:** support private file-system snapshots ([#131](https://github.com/coreweave/cwsandbox-js/issues/131)) ([e1b4719](https://github.com/coreweave/cwsandbox-js/commit/e1b4719425b0a59cd1e698aa73b308bbba955455))
+
 ## [1.3.0](https://github.com/coreweave/cwsandbox-js/compare/v1.2.0...v1.3.0) (2026-12-11)
 
 
