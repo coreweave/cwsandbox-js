@@ -41,11 +41,33 @@ export async function getSnapshotRecord(
  */
 export async function listSnapshotRecords(
   transport: SandboxTransport,
-  options: ListSnapshotsOptions = {},
+  input: ListSnapshotsOptions = {},
 ): Promise<readonly FileSystemSnapshotResult[]> {
+  const {
+    scope,
+    sourceSandboxId,
+    state,
+    timeoutMs,
+    signal,
+    snapshotScope,
+    pageToken: suppliedToken,
+    pageSize,
+  } = input as ListSnapshotsOptions & {
+    readonly snapshotScope?: unknown;
+    readonly pageToken?: unknown;
+    readonly pageSize?: unknown;
+  };
+  const options: ListSnapshotsOptions = {
+    ...(scope === undefined ? {} : { scope }),
+    ...(sourceSandboxId === undefined ? {} : { sourceSandboxId }),
+    ...(state === undefined ? {} : { state }),
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    ...(signal === undefined ? {} : { signal }),
+    ...(snapshotScope === undefined ? {} : { snapshotScope }),
+    ...(suppliedToken === undefined ? {} : { pageToken: suppliedToken }),
+    ...(pageSize === undefined ? {} : { pageSize }),
+  };
   validateListSnapshotsOptions(options);
-  const filters = { ...options };
-  const { scope, sourceSandboxId } = filters;
 
   const overallTimeoutMs = options.timeoutMs ?? DEFAULT_LIST_ALL_TIMEOUT_MS;
   const deadline = Date.now() + overallTimeoutMs;
@@ -86,7 +108,7 @@ export async function listSnapshotRecords(
 
     const nextPageToken = result.nextPageToken;
     if (nextPageToken === undefined || nextPageToken === "") {
-      return applySnapshotFilters(snapshots, filters);
+      return applySnapshotFilters(snapshots, options);
     }
 
     if (seenTokens.has(nextPageToken)) {

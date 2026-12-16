@@ -292,6 +292,66 @@ describe("stop({ snapshotOnStop: true }) conflicts", () => {
     expect(sandbox.fileSystemSnapshotId).toBe("snapshot-1");
   });
 
+  it("uses the same getter-backed options to join and send a snapshot stop", async () => {
+    class PrivateStop {
+      get snapshotOnStop() {
+        return true;
+      }
+      get snapshotScope() {
+        return "user" as const;
+      }
+      get requestId() {
+        return "private-stop";
+      }
+    }
+    const { stops, transport } = recording();
+    const sandbox = await createClient(transport).run(["sleep"], WITH_SCRATCH);
+    await Promise.all([
+      sandbox.stop(new PrivateStop()),
+      sandbox.stop({ snapshotOnStop: true, snapshotScope: "user" }),
+    ]);
+    expect(stops).toHaveLength(1);
+    expect(stops[0]).toMatchObject({
+      snapshotScope: "user",
+      snapshotVolumes: ["workspace"],
+      requestId: "private-stop",
+    });
+    expect(sandbox.fileSystemSnapshotId).toBe("snapshot-1");
+  });
+
+  it("resolves options before deciding whether another stop can join", async () => {
+    const { stops, transport } = recording();
+    const sandbox = await createClient(transport).run(["sleep"], WITH_SCRATCH);
+    let privateStop: Promise<void> | undefined;
+    const shared = sandbox.stop({
+      snapshotOnStop: true,
+      get signal() {
+        privateStop ??= sandbox.stop({ snapshotOnStop: true, snapshotScope: "user" });
+        return new AbortController().signal;
+      },
+    });
+    await expect(shared).rejects.toBeInstanceOf(CWSandboxSnapshotOnStopConflictError);
+    await privateStop;
+    expect(stops).toHaveLength(1);
+    expect(stops[0]?.snapshotScope).toBe("user");
+  });
+
+  it("uses a computed private scope for both the stop RPC and subsequent callers", async () => {
+    const { stops, transport } = recording();
+    const sandbox = await createClient(transport).run(["sleep"], WITH_SCRATCH);
+    const defaults = new Proxy(
+      { snapshotOnStop: true },
+      {
+        get: (target, key) => (key === "snapshotScope" ? "user" : Reflect.get(target, key)),
+      },
+    );
+    await sandbox.stop(defaults);
+    expect(stops[0]?.snapshotScope).toBe("user");
+    await expect(sandbox.stop({ snapshotOnStop: true })).rejects.toBeInstanceOf(
+      CWSandboxSnapshotOnStopConflictError,
+    );
+  });
+
   it("rejects a different scope during and after a shared snapshot stop", async () => {
     const { stops, transport } = recording();
     const sandbox = await createClient(transport).run(["sleep"], WITH_SCRATCH);

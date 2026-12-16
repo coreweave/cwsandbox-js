@@ -34,6 +34,54 @@ function fakeClock(): {
 }
 
 describe("sandbox.snapshot", () => {
+  it("preserves getter-backed visibility and request identity", async () => {
+    class PrivateCapture {
+      get scope() {
+        return "user" as const;
+      }
+      get requestId() {
+        return "private-1";
+      }
+    }
+    const transport: SandboxTransport = {
+      ...createFakeTransport(["running"]),
+      async createFileSystemSnapshot(request) {
+        expect(request).toMatchObject({ scope: "user", requestId: "private-1" });
+        return createFakeSnapshot("snap-1");
+      },
+    };
+    const sandbox = await createClient(transport).run(["echo"], { waitUntilRunning: false });
+    await expect(sandbox.snapshot(new PrivateCapture())).resolves.toMatchObject({
+      snapshotId: "snap-1",
+    });
+  });
+
+  it("reads a computed private scope once before dispatch", async () => {
+    let reads = 0;
+    const defaults = new Proxy(
+      { timeoutMs: 5000 },
+      {
+        get(target, key) {
+          if (key !== "scope") {
+            return Reflect.get(target, key);
+          }
+          reads += 1;
+          return "user";
+        },
+      },
+    );
+    const transport: SandboxTransport = {
+      ...createFakeTransport(["running"]),
+      async createFileSystemSnapshot(request) {
+        expect(request.scope).toBe("user");
+        return createFakeSnapshot("snap-1");
+      },
+    };
+    const sandbox = await createClient(transport).run(["echo"], { waitUntilRunning: false });
+    await sandbox.snapshot(defaults);
+    expect(reads).toBe(1);
+  });
+
   it("creates a snapshot, polls until READY, and returns sizeBytes", async () => {
     const states: FileSystemSnapshotResult["state"][] = ["creating", "ready"];
     const transport: SandboxTransport = {

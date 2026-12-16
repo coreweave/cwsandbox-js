@@ -919,13 +919,18 @@ describe("SandboxClient", () => {
         },
       };
 
-      await expect(
-        createClient(transport).listSnapshots({
-          scope: "user",
-          sourceSandboxId: "sbx-1",
-          state: "ready",
-        }),
-      ).resolves.toEqual([
+      class PrivateFilter {
+        get scope() {
+          return "user" as const;
+        }
+        get sourceSandboxId() {
+          return "sbx-1";
+        }
+        get state() {
+          return "ready" as const;
+        }
+      }
+      await expect(createClient(transport).listSnapshots(new PrivateFilter())).resolves.toEqual([
         createFakeSnapshot("snap-a", { scope: "user", sourceSandboxId: "sbx-1", state: "ready" }),
       ]);
       expect(listRequests).toHaveLength(2);
@@ -939,6 +944,23 @@ describe("SandboxClient", () => {
         scope: "user",
       });
       expect(listRequests[1]).not.toHaveProperty("pageSize");
+    });
+
+    it("honors a computed private scope on list", async () => {
+      const defaults = new Proxy(
+        { timeoutMs: 5000 },
+        {
+          get: (target, key) => (key === "scope" ? "user" : Reflect.get(target, key)),
+        },
+      );
+      const transport: SandboxTransport = {
+        ...createFakeTransport(),
+        async listFileSystemSnapshots(request) {
+          expect(request.scope).toBe("user");
+          return { snapshots: [createFakeSnapshot("org", { scope: "tenant_org" })] };
+        },
+      };
+      await expect(createClient(transport).listSnapshots(defaults)).resolves.toEqual([]);
     });
 
     it("omits sourceSandboxId from listSnapshots requests when no source filter is set", async () => {
